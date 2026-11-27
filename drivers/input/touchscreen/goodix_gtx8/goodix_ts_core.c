@@ -1129,7 +1129,7 @@ int goodix_ts_irq_enable(struct goodix_ts_core *core_data,
 EXPORT_SYMBOL(goodix_ts_irq_enable);
 
 /**
- * goodix_ts_power_init - Get regulator for touch device
+ * goodix_ts_power_init - Prepare the rails and the control lines
  * @core_data: pointer to touch core data
  * return: 0 ok, <0 failed
  */
@@ -1143,6 +1143,28 @@ static int goodix_ts_power_init(struct goodix_ts_core *core_data)
 	/* dev:i2c client device or spi slave device*/
 	dev =  core_data->ts_dev->dev;
 	ts_bdata = board_data(core_data);
+
+	/*
+	 * Power-up order from the vendor driver: keep reset asserted and
+	 * drive the interrupt line high, then switch the rails on and only
+	 * then release reset.  The controller samples the interrupt pin
+	 * while reset is asserted, so it must not be left floating.
+	 */
+	r = gpiod_direction_output(ts_bdata->reset_gpio, 0);
+	if (r < 0) {
+		ts_err("Failed to drive reset gpio, r:%d", r);
+		return r;
+	}
+
+	r = gpiod_direction_output(ts_bdata->irq_gpio, 1);
+	if (r < 0) {
+		ts_err("Failed to drive irq gpio, r:%d", r);
+		return r;
+	}
+
+	/* Rails driven by GPIO: nothing else to look up. */
+	if (ts_bdata->vdd_gpio || ts_bdata->avdd_gpio)
+		return 0;
 
 	if (strlen(ts_bdata->avdd_name)) {
 		core_data->avdd = devm_regulator_get(dev,
@@ -1174,21 +1196,28 @@ int goodix_ts_power_on(struct goodix_ts_core *core_data)
 	if (core_data->power_on)
 		return 0;
 
-	if (!core_data->avdd) {
-		core_data->power_on = 1;
-		return 0;
+	/* 3.3 V first, then 1.8 V, as the vendor driver does. */
+	if (ts_bdata->vdd_gpio)
+		gpiod_set_value_cansleep(ts_bdata->vdd_gpio, 1);
+	if (ts_bdata->avdd_gpio)
+		gpiod_set_value_cansleep(ts_bdata->avdd_gpio, 1);
+
+	if (core_data->avdd) {
+		r = regulator_enable(core_data->avdd);
+		if (r) {
+			ts_err("Failed to enable analog power:%d", r);
+			return r;
+		}
 	}
 
-	r = regulator_enable(core_data->avdd);
-	if (!r) {
+	if (ts_bdata->vdd_gpio || ts_bdata->avdd_gpio)
+		ts_info("rails enabled");
+	else
 		ts_info("regulator enable SUCCESS");
-		if (ts_bdata->power_on_delay_us)
-			usleep_range(ts_bdata->power_on_delay_us,
-				     ts_bdata->power_on_delay_us);
-	} else {
-		ts_err("Failed to enable analog power:%d", r);
-		return r;
-	}
+
+	if (ts_bdata->power_on_delay_us)
+		usleep_range(ts_bdata->power_on_delay_us,
+			     ts_bdata->power_on_delay_us);
 
 	core_data->power_on = 1;
 	return 0;
@@ -1208,18 +1237,27 @@ int goodix_ts_power_off(struct goodix_ts_core *core_data)
 	if (!core_data->power_on)
 		return 0;
 
+	if (ts_bdata->vdd_gpio)
+		gpiod_set_value_cansleep(ts_bdata->vdd_gpio, 0);
+	if (ts_bdata->avdd_gpio)
+		gpiod_set_value_cansleep(ts_bdata->avdd_gpio, 0);
+
 	if (core_data->avdd) {
 		r = regulator_disable(core_data->avdd);
-		if (!r) {
-			ts_info("regulator disable SUCCESS");
-			if (ts_bdata->power_off_delay_us)
-				usleep_range(ts_bdata->power_off_delay_us,
-					     ts_bdata->power_off_delay_us);
-		} else {
+		if (r) {
 			ts_err("Failed to disable analog power:%d", r);
 			return r;
 		}
 	}
+
+	if (ts_bdata->vdd_gpio || ts_bdata->avdd_gpio)
+		ts_info("rails disabled");
+	else
+		ts_info("regulator disable SUCCESS");
+
+	if (ts_bdata->power_off_delay_us)
+		usleep_range(ts_bdata->power_off_delay_us,
+			     ts_bdata->power_off_delay_us);
 
 	core_data->power_on = 0;
 	return 0;
@@ -1291,10 +1329,11 @@ static int goodix_ts_gpio_setup(struct goodix_ts_core *core_data)
 
 	/*
 	 * Both lines were claimed with devm_gpiod_get() in goodix_parse_dt().
-	 * Hold reset low and keep IRQ an input until the power-on sequence
-	 * releases reset.
+	 * Release reset now that the rails are up, then hand the interrupt
+	 * line back to the controller as an input, which is what the vendor
+	 * driver does before pulsing reset for the I2C probe.
 	 */
-	r = gpiod_direction_output(ts_bdata->reset_gpio, 0);
+	r = gpiod_direction_output(ts_bdata->reset_gpio, 1);
 	if (r < 0) {
 		ts_err("Failed to drive reset gpio, r:%d", r);
 		return r;

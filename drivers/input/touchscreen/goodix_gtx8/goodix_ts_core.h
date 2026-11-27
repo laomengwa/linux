@@ -110,6 +110,14 @@ struct goodix_ts_board_data {
 	char avdd_name[24];
 	struct gpio_desc *reset_gpio;
 	struct gpio_desc *irq_gpio;
+	/*
+	 * The board gates the digital and analog rails with load-switch
+	 * enables instead of a PMIC regulator.  The reference driver drives
+	 * these itself, which also keeps the power-up order independent of
+	 * regulator probe deferral.
+	 */
+	struct gpio_desc *vdd_gpio;
+	struct gpio_desc *avdd_gpio;
 	int irq;
 	unsigned int  irq_flags;
 

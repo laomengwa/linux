@@ -159,6 +159,29 @@ static int goodix_parse_dt(struct device *dev,
 		return r;
 	}
 
+	/*
+	 * Optional rail enables.  This board switches both supplies with
+	 * GPIOs (3.3 V then 1.8 V), so the driver has to drive them; the
+	 * vendor tree describes them as goodix,vdd-gpio/avdd-gpio and the
+	 * ported driver keeps the same hardware wiring under the standard
+	 * -gpios names.
+	 */
+	board_data->vdd_gpio = devm_gpiod_get_optional(dev, "vdd",
+						       GPIOD_OUT_LOW);
+	if (IS_ERR(board_data->vdd_gpio)) {
+		r = PTR_ERR(board_data->vdd_gpio);
+		ts_err("invalid vdd-gpios in dt: %d", r);
+		return r;
+	}
+
+	board_data->avdd_gpio = devm_gpiod_get_optional(dev, "avdd",
+							GPIOD_OUT_LOW);
+	if (IS_ERR(board_data->avdd_gpio)) {
+		r = PTR_ERR(board_data->avdd_gpio);
+		ts_err("invalid avdd-gpios in dt: %d", r);
+		return r;
+	}
+
 	r = of_property_read_u32(node, "goodix,irq-flags",
 			&board_data->irq_flags);
 	if (r) {
@@ -251,7 +274,7 @@ static int goodix_parse_dt(struct device *dev,
 
 int goodix_i2c_test(struct goodix_ts_device *dev)
 {
-#define TEST_ADDR  0x4100
+#define TEST_ADDR  0x3100
 #define TEST_LEN   1
 	struct i2c_client *client = to_i2c_client(dev->dev);
 	unsigned char test_buf[TEST_LEN + 1], addr_buf[2];
@@ -268,14 +291,19 @@ int goodix_i2c_test(struct goodix_ts_device *dev)
 			.len = TEST_LEN,
 		}
 	};
+	int r;
 
 	msgs[0].buf[0] = (TEST_ADDR >> 8) & 0xFF;
 	msgs[0].buf[1] = TEST_ADDR & 0xFF;
 
-	if (likely(i2c_transfer(client->adapter, msgs, 2) == 2))
+	r = i2c_transfer(client->adapter, msgs, 2);
+	if (likely(r == 2))
 		return 0;
 
-	/* test failed */
+	/* A silent failure here is a NAK from a chip that is not answering
+	 * yet, so report the address and the transfer result.
+	 */
+	ts_err("i2c test failed, addr:0x%02x, r:%d", client->addr, r);
 	return -EINVAL;
 }
 
@@ -291,11 +319,15 @@ static int goodix_ts_dev_confirm(struct goodix_ts_device *ts_dev)
 		gpiod_set_value_cansleep(ts_dev->board_data.reset_gpio, 0);
 		udelay(2000);
 		gpiod_set_value_cansleep(ts_dev->board_data.reset_gpio, 1);
-		mdelay(5);
-		if (!goodix_i2c_test(ts_dev)) {
-			msleep(95);
+		/*
+		 * Same wait the vendor driver uses in its hardware reset
+		 * before touching the bus: the controller only answers on
+		 * I2C once its firmware has booted, which takes tens of
+		 * milliseconds after reset is released.
+		 */
+		msleep(100);
+		if (!goodix_i2c_test(ts_dev))
 			return 0;
-		}
 	}
 	return -EINVAL;
 }
@@ -1843,6 +1875,18 @@ static int goodix_i2c_probe(struct i2c_client *client)
 	ts_device->name = "Goodix TouchDevcie";
 	ts_device->dev = &client->dev;
 	ts_device->hw_ops = &hw_i2c_ops;
+
+	/*
+	 * Defaults for the registers the core needs before the config bin
+	 * has been parsed.  The config bin overrides them when it loads,
+	 * and the driver deliberately keeps going without one (the chip
+	 * then runs on its factory configuration), but event reporting and
+	 * the sleep command must not end up addressing register 0.  ESD is
+	 * left out on purpose: its register is not known without the bin,
+	 * and goodix_ts_esd_init() already copes with reg.esd == 0.
+	 */
+	ts_device->reg.coor = TS_REG_COORDS_BASE;
+	ts_device->reg.command = TS_REG_CMD;
 
 	/* ts core device */
 	goodix_pdev = kzalloc_obj(struct platform_device, GFP_KERNEL);

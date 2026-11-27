@@ -551,6 +551,17 @@ static int add_prop_uevent(const struct device *dev, struct kobj_uevent_env *env
 		return 0;
 	}
 
+	/*
+	 * -EAGAIN means the driver has no sample yet (a gauge conversion is
+	 * still running, for instance).  That is a transient condition, so
+	 * leave the property out instead of failing the whole uevent: a
+	 * uevent written while the first sample is pending - which is what
+	 * userspace does right after boot - would otherwise be dropped with
+	 * -EAGAIN and never retried.
+	 */
+	if (ret == -EAGAIN)
+		return 0;
+
 	if (ret < 0)
 		return ret;
 

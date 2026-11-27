@@ -132,43 +132,24 @@
 
 	/*
 	 * The touch controller's two rails are load switches gated by TLMM
-	 * GPIOs, not PMIC regulators.  The Goodix driver asks for one supply
-	 * by name (goodix,avdd-name) and enables it around the power-on
-	 * sequence, so both switches are modelled as a single fixed
-	 * regulator.  3.3 V is the controlling rail and is enabled first;
-	 * the 1.8 V switch is left always-on because the controller has no
-	 * documented ordering requirement for it and it also feeds the
-	 * panel's I/O.
+	 * GPIOs 98 (3.3 V) and 100 (1.8 V), not PMIC regulators.  The
+	 * driver drives both switches itself, in that order, around its
+	 * power-on sequence (see vdd-gpios/avdd-gpios on the touchscreen
+	 * node), so no regulator object is needed here.
 	 */
-	ts_avdd_3p3: regulator-ts-avdd {
-		compatible = "regulator-fixed";
-		regulator-name = "ts_avdd_3p3";
-		regulator-min-microvolt = <3300000>;
-		regulator-max-microvolt = <3300000>;
-
-		gpio = <&tlmm 98 GPIO_ACTIVE_HIGH>;
-		enable-active-high;
-
-		regulator-boot-on;
-		regulator-always-on;
-	};
-
-	ts_vddio_1p8: regulator-ts-vddio {
-		compatible = "regulator-fixed";
-		regulator-name = "ts_vddio_1p8";
-		regulator-min-microvolt = <1800000>;
-		regulator-max-microvolt = <1800000>;
-
-		gpio = <&tlmm 100 GPIO_ACTIVE_HIGH>;
-		enable-active-high;
-
-		regulator-boot-on;
-		regulator-always-on;
-	};
 
 	/*
 	 * The AMOLED's 3.0 V source rail, gated by a load switch on
 	 * TLMM 99.
+	 *
+	 * This has to be up from boot, not only once the panel driver
+	 * probes: the touch controller sits on the display flex and its own
+	 * two load switches (TLMM 98 and 100) are fed from the panel's VCI
+	 * and VDDIO rails.  The vendor DT marks this regulator boot-on and
+	 * so does the 6.12 kernel that runs the touchscreen successfully;
+	 * without it VCI only comes up when the DSI panel enables vcie at
+	 * ~5.5 s, long after goodix_ts probes and gives up with a NACK at
+	 * 0x5d.
 	 */
 	disp_vci: regulator-disp-vci {
 		compatible = "regulator-fixed";
@@ -180,6 +161,24 @@
 		enable-active-high;
 
 		start-delay-us = <4000>;
+		regulator-boot-on;
+	};
+};
+
+/*
+ * The K20 Pro's gold+ cluster is the binned 2.96 GHz part: the OSM
+ * frequency table advertises 2956800 kHz, but cpu7_opp_table in
+ * sm8150.dtsi stops at 2841600 kHz.  The cpufreq driver programs its
+ * voltages from the hardware table onto the matching OPPs, and without
+ * this entry the boost point fails to update and is marked invalid
+ * ("Voltage update failed freq=2956800" at boot), leaving the top
+ * frequency unusable.  The bandwidth votes are the ones the neighbouring
+ * points use.
+ */
+&cpu7_opp_table {
+	cpu7_opp21: opp-2956800000 {
+		opp-hz = /bits/ 64 <2956800000>;
+		opp-peak-kBps = <8368000 51609600>;
 	};
 };
 
@@ -540,9 +539,15 @@
 	 * image above; slpir.jsn / slpius.jsn, the sensor registry files
 	 * the SLPI requests at runtime, sit next to it.  The SLPI owns
 	 * the accelerometer, gyroscope, proximity and light sensors.
+	 *
+	 * Leave it off for now: the image boots but its sensor protection
+	 * domain then stalls and trips its own watchdog ("USER-PD DOG
+	 * detects stalled initialization"), so remoteproc resets it every
+	 * 40 s forever.  The sensors need the SSC stack that mainline does
+	 * not have yet, so nothing can use the island in this state; when
+	 * that stack lands, flip this back to "okay".
 	 */
 	firmware-name = "qcom/sm8150/Xiaomi/raphael/slpi_rp.mbn";
-	status = "okay";
 };
 
 /*
@@ -893,7 +898,12 @@
 &i2c19 {
 	status = "okay";
 
-	clock-frequency = <400000>;
+	/*
+	 * The vendor tree leaves the bus at the GENI default of 100 kHz.
+	 * Keep it there: the controller's I2C timing was validated at that
+	 * rate, and 400 kHz was what the previous description used while
+	 * the part did not answer at all.
+	 */
 
 	/*
 	 * Goodix GT9886.  The vendor tree labels the panel "gt9889" in its
@@ -903,6 +913,11 @@
 	 * IRQ is GPIO 122 (falling edge) and reset is GPIO 54.  Both are
 	 * handled by the driver through the gpiod API, so the node uses the
 	 * plain -gpios suffix rather than the vendor's goodix,*-gpio.
+	 *
+	 * The two rails are switched by GPIO 98 (3.3 V) and GPIO 100
+	 * (1.8 V).  The vendor driver drives them directly and so does
+	 * this one, which keeps the power-up order out of the regulator
+	 * core's hands.
 	 */
 	touchscreen@5d {
 		compatible = "goodix,gt9886";
@@ -915,7 +930,8 @@
 		reset-gpios = <&tlmm 54 GPIO_ACTIVE_HIGH>;
 		irq-gpios = <&tlmm 122 GPIO_ACTIVE_HIGH>;
 
-		goodix,avdd-name = "ts_avdd_3p3";
+		vdd-gpios = <&tlmm 98 GPIO_ACTIVE_HIGH>;
+		avdd-gpios = <&tlmm 100 GPIO_ACTIVE_HIGH>;
 
 		goodix,panel-max-x = <1079>;
 		goodix,panel-max-y = <2339>;
@@ -1366,6 +1382,47 @@
 			qcom,mbhc-buttons-vthreshold-microvolt =
 				<75000 150000 237000 500000
 				 500000 500000 500000 500000>;
+
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			/*
+			 * The codec's MFD cells carry of_compatible strings, so
+			 * mfd-core looks them up among this node's children.
+			 * Without these two nodes it cannot attach them and
+			 * warns that it found no of_node for wcd934x-gpio and
+			 * wcd934x-soundwire.  Neither the GPIO bank nor the
+			 * SoundWire master is wired to anything on this board,
+			 * but they are part of the chip and described the same
+			 * way the reference designs do.
+			 */
+			wcdgpio: gpio-controller@42 {
+				compatible = "qcom,wcd9340-gpio";
+				gpio-controller;
+				#gpio-cells = <2>;
+				reg = <0x42 0x2>;
+			};
+
+			swm: soundwire@c85 {
+				compatible = "qcom,soundwire-v1.3.0";
+				reg = <0xc85 0x40>;
+				interrupts-extended = <&wcd9340 20>;
+
+				qcom,dout-ports = <6>;
+				qcom,din-ports = <2>;
+				qcom,ports-sinterval-low =
+					/bits/ 8 <0x07 0x1f 0x3f 0x7 0x1f 0x3f 0x0f 0x0f>;
+				qcom,ports-offset1 =
+					/bits/ 8 <0x01 0x02 0x0c 0x6 0x12 0x0d 0x07 0x0a>;
+				qcom,ports-offset2 =
+					/bits/ 8 <0x00 0x00 0x1f 0x00 0x00 0x1f 0x00 0x00>;
+
+				#sound-dai-cells = <1>;
+				clocks = <&wcd9340>;
+				clock-names = "iface";
+				#address-cells = <2>;
+				#size-cells = <0>;
+			};
 		};
 	};
 };

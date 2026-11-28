@@ -65,7 +65,10 @@
 #define VALID_INPUT_POWER_SOURCE	BIT(0)
 
 #define AICL_STATUS			0x110a
+#define SOFT_ILIMIT			BIT(6)
 #define AICL_DONE			BIT(0)
+#define ICL_STATUS			0x1107
+#define AICL_ICL_STATUS			0x1108
 
 /* USBIN peripheral (0x1300) */
 #define USBIN_INT_RT_STS		0x1310
@@ -123,6 +126,9 @@
 #define USBIN_CURRENT_LIMIT_CFG		0x1370
 
 #define USBIN_AICL_OPTIONS_CFG		0x1380
+#define USBIN_AICL_PERIODIC_RERUN_EN	BIT(4)
+#define USBIN_AICL_ADC_EN		BIT(3)
+#define USBIN_AICL_EN			BIT(2)
 #define SUSPEND_ON_COLLAPSE_USBIN	BIT(7)
 
 /* TYPEC peripheral (0x1500) */
@@ -133,6 +139,8 @@
 
 /* MISC peripheral (0x1600) */
 #define WD_CFG				0x1651
+#define AICL_RERUN_TIME_CFG		0x1661
+#define AICL_RERUN_TIME_12S		0x01
 
 /*
  * The SMB1390 charge pump's SMB_EN pin.  MISC_SMB_CFG routes the pin to
@@ -401,6 +409,13 @@ struct pm8150b_chg {
 	int			qc3_pulses;	/* QC3 steps sent so far */
 	bool			qc3_boosting;	/* QC3 burst owns the input limit */
 	bool			detecting;	/* source detection drives D+/D- */
+	/*
+	 * The QC probe already timed out once for the source on the port.
+	 * Re-running it on every settled verdict makes the SMB5 fall out of
+	 * its BC1.2 result and inhibit charging while the algorithm runs,
+	 * see chg_detect_work().  Cleared when the cable comes out.
+	 */
+	bool			qc_checked;
 	int			capacity;
 	int			temp_deci;
 	bool			temp_valid;
@@ -415,6 +430,12 @@ struct pm8150b_chg {
 	 */
 	struct regulator	*dpdm;
 	bool			dpdm_held;
+	/*
+	 * Set from userspace when the port is used as a USB device: the
+	 * pair belongs to the PHY then, so the gadget can enumerate behind
+	 * a source the charger would otherwise keep the pair away from.
+	 */
+	bool			data_mode;
 
 	/*
 	 * The SMB1390 charge pump and the limits that go with it, see
@@ -789,6 +810,18 @@ static void chg_dpdm_policy(struct pm8150b_chg *chg, const struct chg_source *sr
 {
 	bool host;
 
+	/*
+	 * The port is being used as a device: whatever the source claims
+	 * over BC1.2, the pair has to belong to the PHY or the gadget can
+	 * never enumerate.  This is the case that matters when the phone is
+	 * plugged into a hub or dock that advertises a dedicated charger on
+	 * its upstream port while still carrying data.
+	 */
+	if (chg->data_mode) {
+		chg_dpdm_float(chg, false);
+		return;
+	}
+
 	if (src->usb_type == POWER_SUPPLY_USB_TYPE_UNKNOWN)
 		return;
 
@@ -893,8 +926,18 @@ static int chg_read_source(struct pm8150b_chg *chg, struct chg_source *src)
 		return 0;
 
 	/* A QC adapter says so both in APSD_STATUS and in the verdict. */
-	if (!(apsd & QC_CHARGER) && !(result & (QC_2P0 | QC_3P0)))
+	if (!(apsd & QC_CHARGER) && !(result & (QC_2P0 | QC_3P0))) {
+		/*
+		 * The QC probe ran and timed out: this source is not a QC
+		 * adapter.  Remember that for the rest of this plug, see
+		 * chg_detect_work(); re-arming the probe is what made the
+		 * charger fall out of its BC1.2 verdict and inhibit
+		 * charging a second after every plug.
+		 */
+		if (apsd & HVDCP_CHECK_TIMEOUT)
+			chg->qc_checked = true;
 		return 0;
+	}
 
 	rc = chg_read(chg, QC_CHANGE_STATUS, &qc);
 	if (rc < 0)
@@ -1128,6 +1171,12 @@ static bool chg_update_input(struct pm8150b_chg *chg)
 
 	changed = src.type != chg->src_type ||
 		  src.voltage_uv != chg->src_voltage_uv;
+
+	if (changed || src.icl_ua != chg->icl_ua)
+		dev_info(chg->dev,
+			 "source type %d usb-type %d at %u uV, ICL %u uA%s\n",
+			 src.type, src.usb_type, src.voltage_uv, src.icl_ua,
+			 src.floating ? " (floating)" : "");
 
 	chg->src_qc3 = src.qc3;
 
@@ -1769,7 +1818,15 @@ static void chg_detect_work(struct work_struct *work)
 	bool settling = false;
 	int i, present, rc;
 
-	if (!chg_usb_present(chg, &present) && present) {
+	/*
+	 * A source that already had its QC probe time out does not get the
+	 * handshake re-armed: the probe drives D+/D- under the running
+	 * BC1.2 verdict, the SMB5 drops back to "not classified" while it
+	 * runs and inhibits charging, and the verdict it comes back with is
+	 * the same one.  One probe per plug is enough; a source that wants
+	 * QC answers the first one.
+	 */
+	if (!chg_usb_present(chg, &present) && present && !chg->qc_checked) {
 		chg_hvdcp_enable(chg, true);
 
 		rc = chg_write(chg, CMD_APSD, APSD_RERUN);
@@ -1884,6 +1941,7 @@ static void chg_status_work(struct work_struct *work)
 
 	if (!chg_usb_online(chg, &online) && online != chg->usb_online) {
 		chg->usb_online = online;
+		dev_info(chg->dev, "input %s\n", online ? "online" : "offline");
 		changed = true;
 	}
 
@@ -1895,6 +1953,8 @@ static void chg_status_work(struct work_struct *work)
 	 * until the next source shows up.
 	 */
 	if (!chg_usb_present(chg, &present) && present != chg->usb_present) {
+		dev_info(chg->dev, "cable %s\n",
+			 present ? "attached" : "removed");
 		chg_dpdm_float(chg, true);
 		if (present) {
 			chg->detecting = true;
@@ -1905,6 +1965,7 @@ static void chg_status_work(struct work_struct *work)
 			chg_hvdcp_enable(chg, false);
 			cancel_delayed_work_sync(&chg->qc3_work);
 			chg->qc3_pulses = 0;
+			chg->qc_checked = false;
 		}
 		chg->usb_present = present;
 		changed = true;
@@ -1919,7 +1980,39 @@ static void chg_status_work(struct work_struct *work)
 		changed = true;
 
 	if (!chg_get_status(chg, &status) && status != chg->status) {
+		unsigned int st1 = 0, en = 0, cfg2 = 0, pps = 0, aicl = 0,
+			     rt = 0, apsd = 0, res = 0, icl = 0, aicl_icl = 0;
+
+		chg_read(chg, BATTERY_CHARGER_STATUS_1, &st1);
+		chg_read(chg, CHARGING_ENABLE_CMD, &en);
+		chg_read(chg, CHGR_CFG2, &cfg2);
+		chg_read(chg, POWER_PATH_STATUS, &pps);
+		chg_read(chg, AICL_STATUS, &aicl);
+		chg_read(chg, USBIN_INT_RT_STS, &rt);
+		chg_read(chg, APSD_STATUS, &apsd);
+		chg_read(chg, APSD_RESULT_STATUS, &res);
+		chg_read(chg, ICL_STATUS, &icl);
+		chg_read(chg, AICL_ICL_STATUS, &aicl_icl);
+
+		/*
+		 * The state register alone says charging stopped; these say
+		 * why: what the state machine is in, whether charging is
+		 * enabled, whether the inhibit bit is set, whether the input
+		 * is latched suspended, and what AICL made of the source --
+		 * it trims the input current down until the wire stops
+		 * collapsing, so both what AICL settled on and whether it
+		 * considers the trim finished are worth having.
+		 */
 		chg->status = status;
+		dev_info(chg->dev,
+			 "charge status %d, chgr_sts %u en %u inhibit %u pps %#x usbin_rt %#x apsd %#x result %#x, aicl %#x%s%s icl %u mA aicl_icl %u mA\n",
+			 status, (unsigned int)(st1 & (unsigned int)CHARGER_STATUS_MASK),
+			 (unsigned int)(en & (unsigned int)CHARGING_ENABLE),
+			 (unsigned int)(cfg2 & (unsigned int)CHARGER_INHIBIT_BIT),
+			 pps, rt, apsd, res, aicl,
+			 (aicl & SOFT_ILIMIT) ? " soft-ilimit" : "",
+			 (aicl & AICL_DONE) ? " done" : " running",
+			 icl * 50, aicl_icl * 50);
 		changed = true;
 	}
 
@@ -1997,15 +2090,18 @@ static void chg_status_work(struct work_struct *work)
 		want_cp = false;
 
 	if (want_cp != chg->cp_active) {
+		int rc = 0;
 		bool ok;
 
 		if (want_cp) {
-			ok = !chg_cp_enable(chg);
+			rc = chg_cp_enable(chg);
+			ok = !rc;
 			if (!ok) {
 				chg->cp_retry_jiff = jiffies +
 					msecs_to_jiffies(CP_RETRY_MS);
 				dev_warn(chg->dev,
-					 "failed to start the charge pump\n");
+					 "failed to start the charge pump: %d (ILIM %u uA)\n",
+					 rc, chg_cp_ilim_ua(chg));
 			}
 		} else {
 			chg_cp_disable(chg);
@@ -2211,6 +2307,35 @@ static int chg_request_irqs(struct pm8150b_chg *chg)
 }
 
 /*
+ * AICL: the input current is trimmed until the source stops collapsing.
+ * Without it the limit is whatever software programs, and a weak source
+ * simply folds under it -- the input goes away and charging stops until
+ * the cable is re-plugged.  That is the only protection this board has
+ * for a soft source, because the latch-on-collapse protection is left off
+ * on purpose, see chg_source_detect_init().
+ *
+ * The bits are the vendor's: AICL on, re-run every 12 s, and collapse
+ * detection by the comparator rather than by the VBUS ADC, since this
+ * board does not ask for adc-based AICL.  The periodic re-run matters for
+ * a source that gets a load step later on, e.g. the modem coming up.
+ */
+static int chg_aicl_init(struct pm8150b_chg *chg)
+{
+	unsigned int mask = SUSPEND_ON_COLLAPSE_USBIN |
+			    USBIN_AICL_PERIODIC_RERUN_EN |
+			    USBIN_AICL_ADC_EN |
+			    USBIN_AICL_EN;
+	unsigned int val = USBIN_AICL_PERIODIC_RERUN_EN | USBIN_AICL_EN;
+	int rc;
+
+	rc = chg_masked_write(chg, USBIN_AICL_OPTIONS_CFG, mask, val);
+	if (rc < 0)
+		return rc;
+
+	return chg_write(chg, AICL_RERUN_TIME_CFG, AICL_RERUN_TIME_12S);
+}
+
+/*
  * Turn on hardware source detection.  BC1.2 then classifies whatever was
  * plugged in and leaves the verdict in the APSD registers for
  * chg_read_source() to pick up, which is what makes charging work before the
@@ -2229,8 +2354,7 @@ static int chg_source_detect_init(struct pm8150b_chg *chg)
 	unsigned int hvdcp = HVDCP_AUTH_ALG_EN | HVDCP_EN;
 	int rc;
 
-	rc = chg_masked_write(chg, USBIN_AICL_OPTIONS_CFG,
-			      SUSPEND_ON_COLLAPSE_USBIN, 0);
+	rc = chg_aicl_init(chg);
 	if (rc < 0)
 		return rc;
 
@@ -2265,6 +2389,18 @@ static int chg_hw_init(struct pm8150b_chg *chg)
 	 * over-charge protection and run independently of it.
 	 */
 	rc = chg_write(chg, WD_CFG, 0);
+	if (rc < 0)
+		return rc;
+
+	/*
+	 * Clear the software charge inhibit.  It is a separate gate from the
+	 * charging enable command and the bootloader may leave it set, which
+	 * parks the state machine in INHIBIT with a perfectly good source
+	 * attached: the input looks online, the limits are programmed, and
+	 * the cell simply does not charge.  Nothing else in this driver
+	 * raises it, so it stays clear until someone asks for it.
+	 */
+	rc = chg_masked_write(chg, CHGR_CFG2, CHARGER_INHIBIT_BIT, 0);
 	if (rc < 0)
 		return rc;
 
@@ -2347,7 +2483,13 @@ static int chg_probe(struct platform_device *pdev)
 		chg->vbus = NULL;
 	}
 
-	INIT_DEFERRABLE_WORK(&chg->status_work, chg_status_work);
+	/*
+	 * The poller is not deferrable: it carries the JEITA gate and the
+	 * source handshake, so on an idle phone it must still fire on its
+	 * own instead of waiting for an unrelated wakeup.  The plug
+	 * interrupts normally kick it anyway, this is the backstop.
+	 */
+	INIT_DELAYED_WORK(&chg->status_work, chg_status_work);
 	INIT_DEFERRABLE_WORK(&chg->detect_work, chg_detect_work);
 	INIT_DEFERRABLE_WORK(&chg->qc3_work, chg_qc3_work);
 
@@ -2384,6 +2526,49 @@ static int chg_probe(struct platform_device *pdev)
 
 	return 0;
 }
+
+/*
+ * The port can be asked to hand D+/D- to the PHY even when the source
+ * looks like a dedicated charger.  That is what makes a data gadget (MTP,
+ * RNDIS, ...) usable behind a hub or dock whose upstream port advertises
+ * BC1.2 charging: the charger keeps the current limit it negotiated, and
+ * the PHY gets the lines it needs to enumerate.  Off by default, so a
+ * plain charger keeps the pair where the charger's own detection wants it.
+ */
+static ssize_t data_mode_show(struct device *dev,
+			      struct device_attribute *attr, char *buf)
+{
+	struct pm8150b_chg *chg = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%d\n", chg->data_mode);
+}
+
+static ssize_t data_mode_store(struct device *dev,
+			       struct device_attribute *attr, const char *buf,
+			       size_t count)
+{
+	struct pm8150b_chg *chg = dev_get_drvdata(dev);
+	bool on;
+	int rc;
+
+	rc = kstrtobool(buf, &on);
+	if (rc)
+		return rc;
+
+	chg->data_mode = on;
+	/* Release the pair at once rather than at the next poll. */
+	chg_dpdm_float(chg, !on);
+	schedule_delayed_work(&chg->status_work, 0);
+
+	return count;
+}
+static DEVICE_ATTR_RW(data_mode);
+
+static struct attribute *chg_attrs[] = {
+	&dev_attr_data_mode.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(chg);
 
 static void chg_remove(struct platform_device *pdev)
 {
@@ -2425,6 +2610,7 @@ static struct platform_driver chg_driver = {
 	.driver = {
 		.name = "pm8150b-charger",
 		.of_match_table = chg_match_table,
+		.dev_groups = chg_groups,
 	},
 	.probe = chg_probe,
 	.remove = chg_remove,

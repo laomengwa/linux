@@ -20,6 +20,16 @@ config AF8133J
 	  To compile this driver as a module, choose M here: the module
 	  will be called af8133j.
 
+config AK09970
+	tristate "Asahi Kasei AK09970 3-Axis Magnetometer"
+	depends on I2C
+	help
+	  Say yes here to build support for the Asahi Kasei AK09970 I2C
+	  3-axis magnetometer.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called ak09970.
+
 config AK8974
 	tristate "Asahi Kasei AK8974 3-Axis Magnetometer"
 	depends on I2C

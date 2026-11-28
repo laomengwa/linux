@@ -770,6 +770,31 @@
 	};
 
 	/*
+	 * AK09970 control lines.  The vendor's device tree names TLMM 11 and
+	 * 27 in the opposite roles to its own pin configuration, which drives
+	 * 27 low and pulls 11 up; the pin configuration is what the product
+	 * actually does, so 27 is treated as reset.  Both lines are given a
+	 * sane default here: 27 low until the driver releases it, 11 as a
+	 * pulled-up input, which is also what a released reset needs if the
+	 * two are the other way round.
+	 */
+	magn_reset_default: magn-reset-default-state {
+		pins = "gpio27";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+		output-low;
+	};
+
+	magn_irq_default: magn-irq-default-state {
+		pins = "gpio11";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+		input-enable;
+	};
+
+	/*
 	 * WCD9340 interrupt line, CODEC_INT1_N on TLMM 123.  The vendor tree
 	 * pulls it down and leaves it as an input, which matches the codec
 	 * driving it low when it has something to report.
@@ -865,16 +890,41 @@
 };
 
 /*
- * The SMB1390 switched-capacitor charge pump sits on SE4 at address 0x10,
- * as in the vendor tree.  Its fault output is wired to PM8150B gpio6 (the
- * vendor's "smb_stat" pin) and reports low; the chip's own interrupt
- * block says which protection tripped.  The pump offers its switcher as a
- * regulator for the charger to arm, see qcom,smb1390.
+ * SE4 carries the SMB1390 switched-capacitor charge pump at 0x10 and the
+ * magnetometer at 0x0c.
+ *
+ * The pump sits at 0x10 as in the vendor tree.  Its fault output is wired
+ * to PM8150B gpio6 (the vendor's "smb_stat" pin) and reports low; the
+ * chip's own interrupt block says which protection tripped.  The pump
+ * offers its switcher as a regulator for the charger to arm, see
+ * qcom,smb1390.
+ *
+ * The magnetometer is the one sensor this board wires to the AP rather
+ * than to the sensor low-power island.  The vendor tree calls its reset
+ * and interrupt lines gpio 11 and gpio 27, while its own pin
+ * configuration drives 27 low and pulls 11 up -- i.e. 27 is the reset
+ * line, which is how the two are described here.
+ *
+ * The accelerometer, gyroscope, ambient light and proximity sensors are
+ * behind the SLPI, reached through Qualcomm's SSC protocol, so they
+ * cannot be described as ordinary I2C devices.
  */
 &i2c4 {
 	status = "okay";
 
 	clock-frequency = <400000>;
+
+	magnetometer@c {
+		compatible = "akm,ak09970";
+		reg = <0x0c>;
+
+		vdd-supply = <&vreg_l8c_1p8>;
+
+		reset-gpios = <&tlmm 27 GPIO_ACTIVE_LOW>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&magn_reset_default>, <&magn_irq_default>;
+	};
 
 	smb1390: charge-pump@10 {
 		compatible = "qcom,smb1390";
@@ -1147,6 +1197,9 @@
 	status = "okay";
 
 	qcom,vmax-microvolt = <3000000>;
+	/* Voltage the rotor needs to break away; below it nothing moves. */
+	qcom,vmin-microvolt = <2200000>;
+	qcom,play-rate-us = <6667>;
 };
 
 /*

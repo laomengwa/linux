@@ -15,7 +15,6 @@
 #include <linux/delay.h>
 #include <linux/input.h>
 #include <linux/math.h>
-#include <linux/math.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
@@ -28,10 +27,6 @@
 
 #define HAP_EN_CTL1			0x46
 #define HAP_EN				BIT(7)
-
-#define HAP_EN_CTL2			0x48
-#define HAP_AUTO_STANDBY_EN		BIT(1)
-#define HAP_BRAKE_EN			BIT(0)
 
 #define HAP_EN_CTL2			0x48
 #define HAP_AUTO_STANDBY_EN		BIT(1)
@@ -53,10 +48,6 @@
 #define HAP_ZX_DET_DEB_MASK		GENMASK(2, 0)
 #define HAP_ZX_DET_DEB_80US		3
 
-#define HAP_ZX_CFG			0x5a
-#define HAP_ZX_DET_DEB_MASK		GENMASK(2, 0)
-#define HAP_ZX_DET_DEB_80US		3
-
 #define HAP_CFG1			0x4c
 #define HAP_ACT_ERM			1
 
@@ -65,26 +56,6 @@
 #define HAP_WF_SOURCE_SHIFT		4
 #define HAP_WF_TRIGGER			BIT(0)
 #define HAP_WF_SOURCE_VMAX		0
-#define HAP_WF_SOURCE_BUFFER		1
-
-/* A waveform buffer holds eight samples of amplitude, sign and overlap. */
-#define HAP_WF_S1			0x60
-#define HAP_WF_SAMPLES			8
-#define HAP_WF_AMP_SHIFT		1
-
-#define HAP_WF_REPEAT			0x5e
-#define HAP_WF_REPEAT_MASK		GENMASK(6, 4)
-#define HAP_WF_REPEAT_SHIFT		4
-#define HAP_WF_S_REPEAT_MASK		GENMASK(1, 0)
-
-/*
- * The sample, sample repeat and repeat counters multiply, so the largest
- * values hold one level for eight samples * 8 * 128 * the play rate, which
- * is about a minute: long enough that playing a constant level never has to
- * be reloaded from an interrupt.
- */
-#define HAP_WF_REPEAT_N			7
-#define HAP_WF_S_REPEAT_N		3
 #define HAP_WF_SOURCE_BUFFER		1
 
 /* A waveform buffer holds eight samples of amplitude, sign and overlap. */
@@ -129,13 +100,6 @@
 #define HAP_BUSY_BIT			BIT(1)
 #define HAP_SC_DET_BIT			BIT(3)
 
-#define HAP_SC_CLR			0x59
-#define HAP_SC_CLR_BIT			BIT(0)
-
-#define HAP_STATUS1			0x0a
-#define HAP_BUSY_BIT			BIT(1)
-#define HAP_SC_DET_BIT			BIT(3)
-
 #define HAP_PLAY			0x70
 #define HAP_PLAY_BIT			BIT(7)
 
@@ -150,12 +114,7 @@ struct qcom_hap {
 	unsigned int base;
 	unsigned int vmax_mv;
 	unsigned int vmin_mv;
-	unsigned int vmin_mv;
 	unsigned int play_rate_us;
-
-	/* Direct drive for bring-up through the level_mv attribute. */
-	unsigned int force_mv;
-	unsigned int level_steps;
 
 	/* Direct drive for bring-up through the level_mv attribute. */
 	unsigned int force_mv;
@@ -167,15 +126,6 @@ struct qcom_hap {
 	bool suspended;
 };
 
-/*
- * An ERM has a break-away voltage below which the rotor does not turn at
- * all, and above it the force follows the square of the drive voltage.
- * Mapping the interface magnitude onto [vmin, vmax] with a square root
- * keeps the whole range usable; a plain linear map puts everything below
- * roughly half of the range inside the dead zone, where the actuator is
- * silent however long the effect lasts.
- */
-static unsigned long qcom_hap_mv(struct qcom_hap *hap, u16 magnitude)
 /*
  * An ERM has a break-away voltage below which the rotor does not turn at
  * all, and above it the force follows the square of the drive voltage.
@@ -338,17 +288,8 @@ err:
 	dev_err(hap->dev, "failed to start vibration: %d\n", ret);
 	hap->magnitude = 0;
 	hap->force_mv = 0;
-	hap->force_mv = 0;
 }
 
-/*
- * Force-feedback reports the strength in a member that depends on the
- * effect type, and memless emulates periodic effects on top of a rumble
- * device, so all of them end up here.  Reading u.rumble off a periodic
- * effect aliases the waveform field instead of a magnitude, which is what
- * made fftest look broken: it plays a sine by default, and a sine carries
- * 0x5a (the waveform id) where the magnitude would be.
- */
 /*
  * Force-feedback reports the strength in a member that depends on the
  * effect type, and memless emulates periodic effects on top of a rumble

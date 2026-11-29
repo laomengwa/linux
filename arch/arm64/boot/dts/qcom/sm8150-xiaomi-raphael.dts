@@ -967,6 +967,29 @@
 };
 
 /*
+ * The camera subsystem itself.  The rear telephoto sensor is wired to
+ * CSIPHY2, which is the receiver the vendor tree points its second sensor
+ * slot at.
+ */
+&camss {
+	status = "okay";
+
+	vdda-phy-supply = <&vreg_l3c_1p2>;
+
+	ports {
+		port@2 {
+			csiphy2_ep: endpoint {
+				clock-lanes = <7>;
+				data-lanes = <0 1 2 3>;
+				link-frequencies = /bits/ 64
+					<360000000 180000000>;
+				remote-endpoint = <&camera_tele_ep>;
+			};
+		};
+	};
+};
+
+/*
  * The rear telephoto camera: an 8 MP OmniVision OV8856 behind the second
  * master of the first CCI controller.  The vendor kernel probes it at slave
  * address 0x36 and reads chip ID 0x885a there, which is what the mainline
@@ -1001,6 +1024,7 @@
 				data-lanes = <1 2 3 4>;
 				link-frequencies = /bits/ 64
 					<360000000 180000000>;
+				remote-endpoint = <&csiphy2_ep>;
 			};
 		};
 	};

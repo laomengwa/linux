@@ -1005,6 +1005,15 @@
 		assigned-clocks = <&camcc CAM_CC_MCLK1_CLK>;
 		assigned-clock-rates = <19200000>;
 
+		/*
+		 * The sensor's MCLK lives in the camera power domain: the
+		 * vendor DT models the same thing as cam_clk-supply pointing
+		 * at titan_top_gdsc.  Without the domain powered the clock
+		 * gate can be enabled without a clock ever reaching the
+		 * sensor, and it then does not answer on the CCI.
+		 */
+		power-domains = <&camcc TITAN_TOP_GDSC>;
+
 		reset-gpios = <&tlmm 30 GPIO_ACTIVE_LOW>;
 
 		dovdd-supply = <&camera_viodd_ldo>;

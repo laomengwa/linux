@@ -1459,6 +1459,9 @@
 	/* Voltage the rotor needs to break away; below it nothing moves. */
 	qcom,vmin-microvolt = <2200000>;
 	qcom,play-rate-us = <6667>;
+	/* Voltage the rotor needs to break away; below it nothing moves. */
+	qcom,vmin-microvolt = <2200000>;
+	qcom,play-rate-us = <6667>;
 };
 
 /*

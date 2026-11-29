@@ -2882,6 +2882,18 @@
 				label = "modem";
 				qcom,remote-pid = <1>;
 				mboxes = <&apss_shared 12>;
+
+				/*
+				 * QRTR runs over this edge: every QMI service the
+				 * modem processor owns (and the WLAN firmware it
+				 * brings up) is reached through it.
+				 */
+				qrtr_requests {
+					qcom,glink-channels = "IPCRTR";
+					qcom,intents = <0x800  5
+							0x2000 3
+							0x4400 2>;
+				};
 			};
 		};
 
@@ -3504,6 +3516,13 @@
 				label = "cdsp";
 				qcom,remote-pid = <5>;
 				mboxes = <&apss_shared 4>;
+
+				qrtr_requests {
+					qcom,glink-channels = "IPCRTR";
+					qcom,intents = <0x800  5
+							0x2000 3
+							0x4400 2>;
+				};
 
 				fastrpc {
 					compatible = "qcom,fastrpc";
@@ -4497,6 +4516,13 @@
 				label = "lpass";
 				qcom,remote-pid = <2>;
 				mboxes = <&apss_shared 8>;
+
+				qrtr_requests {
+					qcom,glink-channels = "IPCRTR";
+					qcom,intents = <0x800  5
+							0x2000 3
+							0x4400 2>;
+				};
 
 				apr {
 					compatible = "qcom,apr-v2";

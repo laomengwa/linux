@@ -181,6 +181,35 @@
 	 * driver keeps PWREN high for as long as it is bound and drops it
 	 * in suspend, so this is a plain switch, not a rail that is on.
 	 */
+	/*
+	 * The motor driver itself.  PWREN is a supply, everything else is a
+	 * control line: DIR low lifts the camera, MODE0/MODE1 pick the
+	 * microstep mode and the LPG channel at 0xbd00 (index 4) is the step
+	 * clock, muxed out on PM8150L GPIO10.  The timings are the vendor's.
+	 */
+	popup_camera: popup-camera {
+		compatible = "ti,drv8846";
+
+		pwms = <&pm8150l_lpg 4 1000000>;
+		vdd-supply = <&camera_popup_pwr>;
+
+		sleep-gpios = <&tlmm 35 GPIO_ACTIVE_HIGH>;
+		dir-gpios = <&tlmm 9 GPIO_ACTIVE_HIGH>;
+		mode0-gpios = <&tlmm 21 GPIO_ACTIVE_HIGH>;
+		mode1-gpios = <&tlmm 33 GPIO_ACTIVE_HIGH>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_popup_default &cam_popup_pwm_default>;
+
+		ti,ramp-up-period-ns = <625000>;
+		ti,ramp-up-duration-ms = <50>;
+		ti,run-period-ns = <52083>;
+		ti,run-duration-ms = <720>;
+		ti,ramp-down-period-ns = <625000>;
+		ti,ramp-down-duration-ms = <50>;
+		ti,microstep-mode = <2>;
+	};
+
 	camera_popup_pwr: regulator-camera-popup {
 		compatible = "regulator-fixed";
 		regulator-name = "camera_popup_pwr";

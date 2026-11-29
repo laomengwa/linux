@@ -163,6 +163,41 @@
 		start-delay-us = <4000>;
 		regulator-boot-on;
 	};
+
+	/*
+	 * The camera sensors' 1.8 V I/O rail: a load switch on TLMM 97 fed
+	 * from PM8150 S4, shared by all four sensors.
+	 */
+	camera_viodd_ldo: regulator-camera-viodd {
+		compatible = "regulator-fixed";
+		regulator-name = "camera_viodd_ldo";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+
+		gpio = <&tlmm 97 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+
+		start-delay-us = <135>;
+		vin-supply = <&vreg_s4a_1p8>;
+	};
+
+	/*
+	 * Each sensor has a "VDIG_EN" load switch in front of its DVDD.  The
+	 * vendor DT drives it from the camera driver's power up sequence, so
+	 * model it as a switch on top of the PM8150L S8 rail that feeds it.
+	 */
+	camera_tele_vdig: regulator-camera-tele-vdig {
+		compatible = "regulator-fixed";
+		regulator-name = "camera_tele_vdig";
+		regulator-min-microvolt = <1352000>;
+		regulator-max-microvolt = <1352000>;
+
+		gpio = <&tlmm 93 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+
+		start-delay-us = <135>;
+		vin-supply = <&vreg_s8c_1p3>;
+	};
 };
 
 /*
@@ -691,6 +726,17 @@
 	gpio-reserved-ranges = <0 4>, <126 4>;
 
 	/*
+	 * MCLK1 clocks the rear telephoto sensor; the pin is muxed to the
+	 * camera MCLK function, the rate comes from CAM_CC_MCLK1.
+	 */
+	cam_mclk1_default: cam-mclk1-default-state {
+		pins = "gpio14";
+		function = "cam_mclk";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	/*
 	 * QUPv3 SE12 in 2-wire UART mode: the debug UART on the debug
 	 * header (gpio85/86), muxed to "qup12" at 2 mA like the vendor tree.
 	 */
@@ -918,6 +964,46 @@
  */
 &cci {
 	status = "okay";
+};
+
+/*
+ * The rear telephoto camera: an 8 MP OmniVision OV8856 behind the second
+ * master of the first CCI controller.  The vendor kernel probes it at slave
+ * address 0x36 and reads chip ID 0x885a there, which is what the mainline
+ * ov8856 driver expects.
+ */
+&cci_i2c1 {
+	camera_tele: camera@36 {
+		compatible = "ovti,ov8856";
+		reg = <0x36>;
+
+		clocks = <&camcc CAM_CC_MCLK1_CLK>;
+		clock-names = "xvclk";
+		assigned-clocks = <&camcc CAM_CC_MCLK1_CLK>;
+		assigned-clock-rates = <19200000>;
+
+		reset-gpios = <&tlmm 30 GPIO_ACTIVE_LOW>;
+
+		dovdd-supply = <&camera_viodd_ldo>;
+		avdd-supply = <&vreg_bob>;
+		dvdd-supply = <&camera_tele_vdig>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_mclk1_default>;
+
+		orientation = <1>; /* Back facing */
+		rotation = <90>;
+
+		status = "okay";
+
+		port {
+			camera_tele_ep: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64
+					<720000000 360000000>;
+			};
+		};
+	};
 };
 
 &i2c4 {

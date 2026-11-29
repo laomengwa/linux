@@ -1000,7 +1000,7 @@
 			camera_tele_ep: endpoint {
 				data-lanes = <1 2 3 4>;
 				link-frequencies = /bits/ 64
-					<720000000 360000000>;
+					<360000000 180000000>;
 			};
 		};
 	};

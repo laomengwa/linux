@@ -1,0 +1,101 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/misc/ti,drv8846.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: TI DRV8846 stepper motor controller
+
+maintainers:
+  - laomengwa <laomengwa@users.noreply.github.com>
+
+description: |
+  The DRV8846 is a stepper motor driver without a register interface.  The
+  step clock is a PWM input, direction, microstep mode and sleep are GPIO
+  lines, and the motor supply sits behind a switch the driver closes while
+  the motor moves.  A travel is a single fixed burst of step pulses that
+  ramps up, runs at speed and ramps down again.
+
+properties:
+  compatible:
+    const: ti,drv8846
+
+  pwms:
+    maxItems: 1
+    description: Step clock input.
+
+  vdd-supply:
+    description: Motor supply, switched on while the motor moves.
+
+  sleep-gpios:
+    maxItems: 1
+    description: nSLEEP input, active high.
+
+  dir-gpios:
+    maxItems: 1
+    description: DIR input; low travels one way, high the other.
+
+  mode0-gpios:
+    maxItems: 1
+
+  mode1-gpios:
+    maxItems: 1
+
+  ti,ramp-up-period-ns:
+    description: Step clock period of the ramp up phase.
+    default: 625000
+
+  ti,ramp-up-duration-ms:
+    description: Duration of the ramp up phase.
+    default: 50
+
+  ti,run-period-ns:
+    description: Step clock period of the full speed phase.
+    default: 52083
+
+  ti,run-duration-ms:
+    description: Duration of the full speed phase.
+    default: 720
+
+  ti,ramp-down-period-ns:
+    description: Step clock period of the ramp down phase.
+    default: 625000
+
+  ti,ramp-down-duration-ms:
+    description: Duration of the ramp down phase.
+    default: 50
+
+  ti,microstep-mode:
+    $ref: /schemas/types.yaml#/definitions/uint32
+    description: Value driven onto MODE0 (bit 0) and MODE1 (bit 1).
+    default: 2
+
+required:
+  - compatible
+  - pwms
+  - vdd-supply
+  - sleep-gpios
+  - dir-gpios
+  - mode0-gpios
+  - mode1-gpios
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+
+    popup-camera {
+        compatible = "ti,drv8846";
+
+        pwms = <&pm8150l_lpg 4 1000000>;
+        vdd-supply = <&camera_popup_pwr>;
+
+        sleep-gpios = <&tlmm 35 GPIO_ACTIVE_HIGH>;
+        dir-gpios = <&tlmm 9 GPIO_ACTIVE_HIGH>;
+        mode0-gpios = <&tlmm 21 GPIO_ACTIVE_HIGH>;
+        mode1-gpios = <&tlmm 33 GPIO_ACTIVE_HIGH>;
+
+        ti,microstep-mode = <2>;
+    };
+...

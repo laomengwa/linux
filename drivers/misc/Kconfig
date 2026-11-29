@@ -332,6 +332,16 @@ config HMC6352
 	  This driver provides support for the Honeywell HMC6352 compass,
 	  providing configuration and heading data via sysfs.
 
+config DRV8846
+	tristate "TI DRV8846 stepper motor controller"
+	depends on OF
+	depends on PWM
+	help
+	  Say Y here to control a TI DRV8846 stepper motor driver, as used for
+	  the pop-up front camera of some phones.  The driver takes the motor
+	  supply, the sleep/direction/microstep GPIOs and the step clock PWM
+	  from the device tree and exposes the position through sysfs.
+
 config DS1682
 	tristate "Dallas DS1682 Total Elapsed Time Recorder with Alarm"
 	depends on I2C

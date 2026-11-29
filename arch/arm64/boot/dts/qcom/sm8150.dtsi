@@ -2535,6 +2535,25 @@
 				bias-pull-down;
 			};
 
+			/*
+			 * Master 0 of the second CCI controller.  Master 1 lives
+			 * on gpio33/34 and is left unmuxed: on the boards seen
+			 * so far gpio34 is used as a sensor VDIG enable instead.
+			 */
+			cci2_default: cci2-default-state {
+				pins = "gpio31", "gpio32";
+				function = "cci_i2c";
+				drive-strength = <2>;
+				bias-pull-up;
+			};
+
+			cci2_sleep: cci2-sleep-state {
+				pins = "gpio31", "gpio32";
+				function = "gpio";
+				drive-strength = <2>;
+				bias-pull-down;
+			};
+
 			qup_i2c1_default: qup-i2c1-default-state {
 				pins = "gpio114", "gpio115";
 				function = "qup1";
@@ -3992,6 +4011,54 @@
 			};
 
 			cci_i2c1: i2c-bus@1 {
+				reg = <1>;
+				clock-frequency = <400000>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+			};
+		};
+
+		/*
+		 * The second Camera Control Interface, again two masters.  Its
+		 * own clock pair (CCI_1) and interrupt keep it independent from
+		 * the first one, and its masters are numbered from zero as
+		 * well -- the vendor tree calls the pins cci2/cci3.
+		 */
+		cci1: cci@ac4b000 {
+			compatible = "qcom,sm8150-cci";
+			reg = <0 0x0ac4b000 0 0x4000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			interrupts = <GIC_SPI 271 IRQ_TYPE_EDGE_RISING>;
+			power-domains = <&camcc TITAN_TOP_GDSC>;
+
+			clocks = <&camcc CAM_CC_CAMNOC_AXI_CLK>,
+				 <&camcc CAM_CC_SLOW_AHB_CLK_SRC>,
+				 <&camcc CAM_CC_CPAS_AHB_CLK>,
+				 <&camcc CAM_CC_CCI_1_CLK>,
+				 <&camcc CAM_CC_CCI_1_CLK_SRC>;
+			clock-names = "camnoc_axi", "slow_ahb_src", "cpas_ahb",
+				      "cci", "cci_src";
+
+			assigned-clocks = <&camcc CAM_CC_CAMNOC_AXI_CLK>,
+					  <&camcc CAM_CC_CCI_1_CLK>;
+			assigned-clock-rates = <80000000>, <37500000>;
+
+			pinctrl-names = "default", "sleep";
+			pinctrl-0 = <&cci2_default>;
+			pinctrl-1 = <&cci2_sleep>;
+
+			status = "disabled";
+
+			cci1_i2c0: i2c-bus@0 {
+				reg = <0>;
+				clock-frequency = <400000>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+			};
+
+			cci1_i2c1: i2c-bus@1 {
 				reg = <1>;
 				clock-frequency = <400000>;
 				#address-cells = <1>;

@@ -165,6 +165,36 @@
 	};
 
 	/*
+	 * Pop-up front camera.  The mechanism is a stepper motor driven by a
+	 * TI DRV8846, which the vendor tree describes as a "ti,drv8846"
+	 * platform device; mainline has no driver for it yet, so what is
+	 * described here is its power switch and the idle state of its
+	 * control lines:
+	 *
+	 *   TLMM 130           PWREN, module power switch, active high
+	 *   TLMM 35            nSLEEP, driver enable, active high
+	 *   TLMM 9             DIR, step direction
+	 *   TLMM 21 / 33       MODE0 / MODE1, microstep select
+	 *   PM8150L GPIO10     step clock, from LPG channel at 0xbd00
+	 *
+	 * The motor rail itself is always on, PWREN gates it.  The vendor
+	 * driver keeps PWREN high for as long as it is bound and drops it
+	 * in suspend, so this is a plain switch, not a rail that is on.
+	 */
+	camera_popup_pwr: regulator-camera-popup {
+		compatible = "regulator-fixed";
+		regulator-name = "camera_popup_pwr";
+		regulator-min-microvolt = <3700000>;
+		regulator-max-microvolt = <3700000>;
+
+		gpio = <&tlmm 130 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+
+		startup-delay-us = <1000>;
+		vin-supply = <&vph_pwr>;
+	};
+
+	/*
 	 * The camera sensors' 1.8 V I/O rail: a load switch on TLMM 97 fed
 	 * from PM8150 S4, shared by all four sensors.
 	 */
@@ -726,6 +756,18 @@
 	gpio-reserved-ranges = <0 4>, <126 4>;
 
 	/*
+	 * Pop-up camera stepper control lines.  They idle as GPIOs with the
+	 * pull-ups the vendor tree uses, so the DRV8846 does not see a
+	 * floating mode or sleep input before a driver takes over.
+	 */
+	cam_popup_default: cam-popup-default-state {
+		pins = "gpio9", "gpio21", "gpio33", "gpio35";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+
+	/*
 	 * MCLK1 clocks the rear telephoto sensor; the pin is muxed to the
 	 * camera MCLK function, the rate comes from CAM_CC_MCLK1.
 	 */
@@ -922,6 +964,23 @@
  * the block rather than the PMI8998 one; the driver tells them apart by
  * reading the subtype at probe time.
  */
+/*
+ * PM8150L GPIO10 carries the step clock of the pop-up camera motor: the
+ * vendor tree muxes it to func1, which is the second PWM output of the LPG
+ * block (0xbd00, channel index 4).
+ */
+&pm8150l_gpios {
+	cam_popup_pwm_default: cam-popup-pwm-default-state {
+		pins = "gpio10";
+		function = "func1";
+		drive-push-pull;
+		bias-disable;
+		power-source = <1>;
+		output-low;
+		qcom,drive-strength = <3>;
+	};
+};
+
 &pm8150l_flash {
 	status = "okay";
 

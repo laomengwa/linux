@@ -909,6 +909,17 @@
  * behind the SLPI, reached through Qualcomm's SSC protocol, so they
  * cannot be described as ordinary I2C devices.
  */
+/*
+ * Camera Control Interface.  The sensors themselves are not described yet --
+ * the mainline camera subsystem has no SM8150 support and there is no sensor
+ * driver for this board's modules -- but the CCI is a plain I2C controller,
+ * so enabling it makes the buses reachable and lets the wiring be checked
+ * with i2cdetect once the sensor rails are on.
+ */
+&cci {
+	status = "okay";
+};
+
 &i2c4 {
 	status = "okay";
 

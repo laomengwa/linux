@@ -177,7 +177,7 @@
 		gpio = <&tlmm 97 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 
-		start-delay-us = <135>;
+		startup-delay-us = <135>;
 		vin-supply = <&vreg_s4a_1p8>;
 	};
 
@@ -195,7 +195,7 @@
 		gpio = <&tlmm 93 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 
-		start-delay-us = <135>;
+		startup-delay-us = <135>;
 		vin-supply = <&vreg_s8c_1p3>;
 	};
 };

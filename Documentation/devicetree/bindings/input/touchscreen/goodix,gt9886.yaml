@@ -50,6 +50,7 @@ properties:
     description: GPIO that enables the analog supply rail, if switched.
 
   goodix,avdd-name:
+    $ref: /schemas/types.yaml#/definitions/string
     description: |
       Name of the regulator that supplies the analog rail, as passed to
       devm_regulator_get().  The driver enables it around the power-on
@@ -79,11 +80,9 @@ properties:
     description: Largest pressure value the panel reports.
 
   goodix,power-on-delay-us:
-    $ref: /schemas/types.yaml#/definitions/uint32
     description: Delay after enabling the rails, in microseconds.
 
   goodix,power-off-delay-us:
-    $ref: /schemas/types.yaml#/definitions/uint32
     description: Delay after disabling the rails, in microseconds.
 
   goodix,cfg-name:

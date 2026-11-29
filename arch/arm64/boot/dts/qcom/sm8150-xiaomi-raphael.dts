@@ -936,6 +936,47 @@
 };
 
 /*
+ * The notification LED: three PM8150L current sinks (LPG channels 0/1/2)
+ * driving the red, green and blue LEDs of the tri-led block.  The vendor
+ * tree describes the same wiring as a "tri-led" with led-sources 0/1/2;
+ * the mainline LPG driver owns that block itself, so the three channels
+ * are described here as one multicolour LED.
+ *
+ * The tri-led block is powered from PM8150L BOB (vdd-rgb-supply in the
+ * regulators below), the same rail the charger's 3.3 V LDOs are fed
+ * from, so the LED comes up together with the charger.
+ */
+&pm8150l_lpg {
+	status = "okay";
+
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	multi-led {
+		color = <LED_COLOR_ID_RGB>;
+		function = LED_FUNCTION_STATUS;
+
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		led@1 {
+			reg = <1>;
+			color = <LED_COLOR_ID_RED>;
+		};
+
+		led@2 {
+			reg = <2>;
+			color = <LED_COLOR_ID_GREEN>;
+		};
+
+		led@3 {
+			reg = <3>;
+			color = <LED_COLOR_ID_BLUE>;
+		};
+	};
+};
+
+/*
  * SE4 carries the SMB1390 switched-capacitor charge pump at 0x10 and the
  * magnetometer at 0x0c.
  *

@@ -57,6 +57,8 @@
 #define CHGR_FLOAT_VOLTAGE_CFG		0x1070
 
 /* DCDC peripheral (0x1100) */
+#define DCDC_CMD_OTG			0x1140
+#define DCDC_OTG_EN			BIT(0)
 #define DCDC_FSW_SEL			0x1150
 #define ICL_MAX_STATUS			0x1106
 #define POWER_PATH_STATUS		0x110b
@@ -783,6 +785,21 @@ static int chg_usb_present(struct pm8150b_chg *chg, int *present)
 	return 0;
 }
 
+/* Is the port driving VBUS out, that is, acting as a host? */
+static int chg_otg_enabled(struct pm8150b_chg *chg, bool *on)
+{
+	unsigned int stat;
+	int rc;
+
+	rc = chg_read(chg, DCDC_CMD_OTG, &stat);
+	if (rc < 0)
+		return rc;
+
+	*on = !!(stat & DCDC_OTG_EN);
+
+	return 0;
+}
+
 /*
  * What a source is good for: how it identifies itself, what voltage it has
  * been talked into, and how much current may safely be drawn from it.
@@ -808,22 +825,44 @@ struct chg_source {
  */
 static void chg_dpdm_policy(struct pm8150b_chg *chg, const struct chg_source *src)
 {
-	bool host;
+	bool host, otg = false;
 
 	/*
-	 * The port is being used as a device: whatever the source claims
-	 * over BC1.2, the pair has to belong to the PHY or the gadget can
-	 * never enumerate.  This is the case that matters when the phone is
-	 * plugged into a hub or dock that advertises a dedicated charger on
-	 * its upstream port while still carrying data.
+	 * The port is being used as a device, or as a host: in both cases
+	 * the PHY is the one that talks over the pair, whatever the source
+	 * claims over BC1.2.  This is the case that matters when the phone
+	 * is plugged into a hub or dock that advertises a dedicated charger
+	 * on its upstream port while still carrying data.
 	 */
 	if (chg->data_mode) {
 		chg_dpdm_float(chg, false);
 		return;
 	}
 
-	if (src->usb_type == POWER_SUPPLY_USB_TYPE_UNKNOWN)
+	/*
+	 * While the port sources VBUS the phone is the host, so the pair has
+	 * to stay with the PHY: left floating the transceiver is kept in
+	 * non-driving mode with the UTMI datapath overridden, and a host
+	 * built on it never sees a device attach at all.  A dock that feeds
+	 * VBUS back and reads as a dedicated charger would otherwise keep
+	 * the pair for good and enumerate nothing.
+	 */
+	if (!chg_otg_enabled(chg, &otg) && otg) {
+		chg_dpdm_float(chg, false);
 		return;
+	}
+
+	if (src->usb_type == POWER_SUPPLY_USB_TYPE_UNKNOWN) {
+		/*
+		 * The verdict is still being worked out; BC1.2 needs the
+		 * pair until it has one.  With nothing attached there is
+		 * nothing to classify, and holding it would leave a later
+		 * host session without D+/D-.
+		 */
+		if (!chg->detecting)
+			chg_dpdm_float(chg, false);
+		return;
+	}
 
 	/*
 	 * A floating verdict means BC1.2 saw nothing identify the source:
@@ -1948,14 +1987,16 @@ static void chg_status_work(struct work_struct *work)
 	/*
 	 * When a source appears, take D+/D- over from the gadget and run the
 	 * QC handshake over the classification once the input has settled;
-	 * see chg_detect_work().  Nothing needs poking on the way out beyond
-	 * dropping the handshake again, and the pair can rest where it is
-	 * until the next source shows up.
+	 * see chg_detect_work().  On the way out nothing needs the pair any
+	 * more, and holding it leaves the PHY unable to drive D+/D-: a port
+	 * that later acts as a host would come up with no device ever
+	 * attaching to it, which is exactly what a dock plugged in after a
+	 * charge session runs into.
 	 */
 	if (!chg_usb_present(chg, &present) && present != chg->usb_present) {
 		dev_info(chg->dev, "cable %s\n",
 			 present ? "attached" : "removed");
-		chg_dpdm_float(chg, true);
+		chg_dpdm_float(chg, present);
 		if (present) {
 			chg->detecting = true;
 			schedule_delayed_work(&chg->detect_work,

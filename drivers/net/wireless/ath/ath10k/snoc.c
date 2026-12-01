@@ -1829,8 +1829,10 @@ static int ath10k_snoc_probe(struct platform_device *pdev)
 
 	ret = devm_regulator_bulk_get(&pdev->dev, ar_snoc->num_vregs,
 				      ar_snoc->vregs);
-	if (ret < 0)
+	if (ret < 0) {
+		dev_err_probe(dev, ret, "failed to get regulators\n");
 		goto err_free_irq;
+	}
 
 	ar_snoc->num_clks = ARRAY_SIZE(ath10k_clocks);
 	ar_snoc->clks = devm_kcalloc(&pdev->dev, ar_snoc->num_clks,
@@ -1845,8 +1847,10 @@ static int ath10k_snoc_probe(struct platform_device *pdev)
 
 	ret = devm_clk_bulk_get_optional(&pdev->dev, ar_snoc->num_clks,
 					 ar_snoc->clks);
-	if (ret)
+	if (ret) {
+		dev_err_probe(dev, ret, "failed to get clocks\n");
 		goto err_free_irq;
+	}
 
 	ret = ath10k_setup_msa_resources(ar, msa_size);
 	if (ret) {

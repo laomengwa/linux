@@ -620,8 +620,17 @@
 	 * qcom/glymur/ASUSTeK/UX3607OA/), next to the WLAN image it serves;
 	 * tqftpserv resolves the modem's file requests relative to this
 	 * firmware-name.
+	 *
+	 * Auto-boot it: the WCN3990 is dead until the modem has started the
+	 * WLAN firmware, and the ath10k SNOC probe only waits for the WLFW
+	 * QMI service to show up.  Without this the modem stays offline
+	 * until something writes to /sys/class/remoteproc, and the wifi
+	 * device sits there bound but silent.  A missing or rejected image
+	 * leaves it offline with a request_firmware error, it does not hold
+	 * the boot up.
 	 */
 	firmware-name = "qcom/sm8150/Xiaomi/raphael/modem.mbn";
+	qcom,auto-boot;
 	status = "okay";
 };
 

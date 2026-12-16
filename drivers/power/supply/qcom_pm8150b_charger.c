@@ -140,9 +140,11 @@
 #define SNK_RP_3P0			BIT(1)
 
 /* MISC peripheral (0x1600) */
+#define AICL_CMD			0x1644
+#define RESTART_AICL			BIT(1)
 #define WD_CFG				0x1651
 #define AICL_RERUN_TIME_CFG		0x1661
-#define AICL_RERUN_TIME_12S		0x01
+#define AICL_RERUN_TIME_3S		0x00
 
 /*
  * The SMB1390 charge pump's SMB_EN pin.  MISC_SMB_CFG routes the pin to
@@ -418,6 +420,7 @@ struct pm8150b_chg {
 	 * see chg_detect_work().  Cleared when the cable comes out.
 	 */
 	bool			qc_checked;
+	bool			skip_qc_probe;
 	int			capacity;
 	int			temp_deci;
 	bool			temp_valid;
@@ -1133,7 +1136,11 @@ static int chg_set_icl(struct pm8150b_chg *chg, unsigned int icl_ua)
 
 	chg->icl_ua = icl_ua;
 
-	return chg_masked_write(chg, USBIN_CMD_IL, USBIN_SUSPEND, 0);
+	rc = chg_masked_write(chg, USBIN_CMD_IL, USBIN_SUSPEND, 0);
+	if (rc < 0)
+		return rc;
+
+	return chg_masked_write(chg, AICL_CMD, RESTART_AICL, RESTART_AICL);
 }
 
 /*
@@ -1866,36 +1873,51 @@ static void chg_detect_work(struct work_struct *work)
 	 * QC answers the first one.
 	 */
 	if (!chg_usb_present(chg, &present) && present && !chg->qc_checked) {
-		chg_hvdcp_enable(chg, true);
-
-		rc = chg_write(chg, CMD_APSD, APSD_RERUN);
-		if (rc < 0)
-			dev_warn(chg->dev,
-				 "failed to re-run source detection\n");
-
-		/*
-		 * Only a state reached after the detection has visibly been
-		 * in flight counts as final: the registers still hold the
-		 * previous verdict until the re-run takes effect.  A source
-		 * that speaks no QC settles as soon as BC1.2 is done and the
-		 * QC check has timed out; a QC one only once authenticated.
-		 */
-		for (i = 0; i < 50; i++) {
-			if (chg_read(chg, APSD_STATUS, &stat) ||
-			    chg_read(chg, APSD_RESULT_STATUS, &result))
-				break;
-
-			if (!(stat & APSD_DTC_DONE)) {
-				settling = true;
-			} else if (settling &&
-				   (!(result & (DCP_CHARGER | OCP_CHARGER)) ||
-				    (stat & HVDCP_CHECK_TIMEOUT)) &&
-				   (!(stat & QC_CHARGER) ||
-				    (stat & QC_AUTH_DONE))) {
-				break;
+		if (chg->skip_qc_probe) {
+			/*
+			 * Wait only for the initial BC1.2 pass, which is quick.
+			 * Re-running APSD with HVDCP enabled makes the SMB5 drop
+			 * its BC1.2 verdict and pause charging for the duration
+			 * of the QC probe, so boards that do not need QC skip it.
+			 */
+			for (i = 0; i < 10; i++) {
+				if (chg_read(chg, APSD_STATUS, &stat) ||
+				    (stat & APSD_DTC_DONE))
+					break;
+				msleep(100);
 			}
+		} else {
+			chg_hvdcp_enable(chg, true);
 
-			msleep(200);
+			rc = chg_write(chg, CMD_APSD, APSD_RERUN);
+			if (rc < 0)
+				dev_warn(chg->dev,
+					 "failed to re-run source detection\n");
+
+			/*
+			 * Only a state reached after the detection has visibly been
+			 * in flight counts as final: the registers still hold the
+			 * previous verdict until the re-run takes effect.  A source
+			 * that speaks no QC settles as soon as BC1.2 is done and the
+			 * QC check has timed out; a QC one only once authenticated.
+			 */
+			for (i = 0; i < 50; i++) {
+				if (chg_read(chg, APSD_STATUS, &stat) ||
+				    chg_read(chg, APSD_RESULT_STATUS, &result))
+					break;
+
+				if (!(stat & APSD_DTC_DONE)) {
+					settling = true;
+				} else if (settling &&
+					   (!(result & (DCP_CHARGER | OCP_CHARGER)) ||
+					    (stat & HVDCP_CHECK_TIMEOUT)) &&
+					   (!(stat & QC_CHARGER) ||
+					    (stat & QC_AUTH_DONE))) {
+					break;
+				}
+
+				msleep(200);
+			}
 		}
 	}
 
@@ -2355,7 +2377,7 @@ static int chg_request_irqs(struct pm8150b_chg *chg)
  * for a soft source, because the latch-on-collapse protection is left off
  * on purpose, see chg_source_detect_init().
  *
- * The bits are the vendor's: AICL on, re-run every 12 s, and collapse
+ * The bits are the vendor's: AICL on, re-run every 3 s, and collapse
  * detection by the comparator rather than by the VBUS ADC, since this
  * board does not ask for adc-based AICL.  The periodic re-run matters for
  * a source that gets a load step later on, e.g. the modem coming up.
@@ -2373,7 +2395,7 @@ static int chg_aicl_init(struct pm8150b_chg *chg)
 	if (rc < 0)
 		return rc;
 
-	return chg_write(chg, AICL_RERUN_TIME_CFG, AICL_RERUN_TIME_12S);
+	return chg_write(chg, AICL_RERUN_TIME_CFG, AICL_RERUN_TIME_3S);
 }
 
 /*
@@ -2482,6 +2504,8 @@ static int chg_probe(struct platform_device *pdev)
 
 	chg->dev = &pdev->dev;
 	platform_set_drvdata(pdev, chg);
+	chg->skip_qc_probe = of_property_read_bool(chg->dev->of_node,
+						   "qcom,skip-qc-probe");
 
 	chg->regmap = dev_get_regmap(pdev->dev.parent, NULL);
 	if (!chg->regmap)

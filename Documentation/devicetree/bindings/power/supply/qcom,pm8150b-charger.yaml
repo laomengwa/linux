@@ -60,6 +60,18 @@ properties:
       "qcom,smb1390".  Without it the charger runs the buck converter
       alone.
 
+  dpdm-supply:
+    description:
+      Phandle to the USB HS PHY's "dpdm" regulator, which floats D+/D-
+      while the charger runs BC1.2 and the QC handshake.
+
+  qcom,skip-qc-probe:
+    type: boolean
+    description:
+      Do not re-run APSD with the HVDCP handshake enabled after source
+      detection.  This avoids the SMB5 dropping its BC1.2 verdict and
+      pausing charging for the duration of the QC probe.
+
   io-channels:
     maxItems: 1
     description: The ADC channel measuring the input voltage.

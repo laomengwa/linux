@@ -954,6 +954,35 @@
 		bias-disable;
 		output-low;
 	};
+
+	/*
+	 * NFC controller (NQ/SN100 family) control lines.  GPIO47 is the
+	 * interrupt it raises when it has something to say, GPIO103 turns it
+	 * on, GPIO48 asks it to enter firmware download mode and GPIO113 is
+	 * the clock request it drives back at the PMIC.
+	 */
+	nfc_irq_default: nfc-irq-default-state {
+		pins = "gpio47";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+		input-enable;
+	};
+
+	nfc_enable_default: nfc-enable-default-state {
+		pins = "gpio48", "gpio103";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+
+	nfc_clkreq_default: nfc-clkreq-default-state {
+		pins = "gpio113";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+		input-enable;
+	};
 };
 
 /*
@@ -1205,6 +1234,42 @@
 
 		regulator-min-microamp = <500000>;
 		regulator-max-microamp = <3600000>;
+	};
+};
+
+/*
+ * NFC.
+ *
+ * The NFC controller is the SN100/NQ family NCI part the vendor tree calls
+ * "qcom,sn-nci": a child of SE9 at address 0x28.  The NCI protocol itself
+ * runs in userspace over the /dev/nq-nci character device, the driver only
+ * owns the bus and the four control lines.
+ *
+ * GPIO103 is VEN (power enable), GPIO48 is FIRM (firmware download request),
+ * GPIO47 is the interrupt and GPIO113 is CLKREQ.  The vendor tree also
+ * mentions an ESE power line on GPIO42, but it is commented out there and
+ * the board has no secure element wired to it.
+ *
+ * The bus runs at the GENI default of 100 kHz, as in the vendor tree.
+ */
+&i2c9 {
+	status = "okay";
+
+	nfc@28 {
+		compatible = "qcom,nq-nci";
+		reg = <0x28>;
+
+		enable-gpios = <&tlmm 103 GPIO_ACTIVE_HIGH>;
+		firmware-gpios = <&tlmm 48 GPIO_ACTIVE_HIGH>;
+		irq-gpios = <&tlmm 47 GPIO_ACTIVE_HIGH>;
+		clkreq-gpios = <&tlmm 113 GPIO_ACTIVE_HIGH>;
+
+		interrupt-parent = <&tlmm>;
+		interrupts = <47 IRQ_TYPE_LEVEL_HIGH>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&nfc_irq_default &nfc_enable_default
+			     &nfc_clkreq_default>;
 	};
 };
 

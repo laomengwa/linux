@@ -33,6 +33,7 @@ static DEFINE_IDA(mhi_controller_ida);
 const char * const mhi_ee_str[MHI_EE_MAX] = {
 	MHI_EE_LIST
 };
+EXPORT_SYMBOL_GPL(mhi_ee_str);
 
 #undef dev_st_trans
 #undef dev_st_trans_end

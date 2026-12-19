@@ -754,12 +754,13 @@
 		 * reasoning as the ath10k side (board_id 0xff = use the
 		 * plain board file).
 		 *
-		 * No local-bd-address on purpose: this DTS is shared by
-		 * every K20 Pro and the factory BD address is per-device.
-		 * It is provisioned at runtime from the modem NV store
-		 * (QMI DMS) via MGMT_OP_SET_PUBLIC_ADDRESS; see the
-		 * raphael-macaddr service in the k20pro-linux repo.
+		 * The controller comes out of reset with a zero BD address,
+		 * which makes the kernel mark it as unconfigured and BlueZ
+		 * ignores it entirely ("No default controller available").
+		 * Give it one here, in the little-endian form the property
+		 * asks for: AE:70:E1:69:9F:9C.
 		 */
+		local-bd-address = [9c 9f 69 e1 70 ae];
 		firmware-name = "crnv21.bin", "crbtfw21.tlv";
 
 		vddio-supply = <&vreg_l7a_1p8>;

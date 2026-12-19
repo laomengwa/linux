@@ -610,6 +610,24 @@
 	status = "disabled";
 };
 
+/*
+ * GNSS.
+ *
+ * There is nothing of its own to describe here: on SM8150 the navigation
+ * engine is part of the modem firmware (modem.mbn carries the GPS/GLO/BDS/GAL
+ * code), and the board has no separate GNSS power, clock or antenna control
+ * line - the vendor device tree, including the dtbo partition, has no gnss,
+ * gps, lna or antenna node, no LNA-enable GPIO and no dedicated regulator for
+ * it, and neither does the antenna need one: it is a passive element wired
+ * straight to the modem's RF pins.
+ *
+ * What the host sees is the Location service the modem publishes on QRTR
+ * (service id 0x10, the QMI LOC interface).  It shows up in qrtr-lookup as
+ * "Location service" as soon as the modem is up, and userspace drives GNSS
+ * through it: QMI_LOC_REG_EVENTS, QMI_LOC_START and friends, with position
+ * reports and the GNSS satellite table coming back as indications.  So the
+ * modem node below is the whole of the GNSS description.
+ */
 &remoteproc_mpss {
 	/*
 	 * The WLAN/BT firmware (wlanmdsp.mbn) is fetched and started by the

@@ -997,7 +997,7 @@
  * The three wrappers cover:
  *   wrap 0 (0x8c0000)  se0-se7     magnetometer (se4), BT SPI (se3),
  *                                 SMB1390 charge pump (se4)
- *   wrap 1 (0xac0000)  se8-se12    BT HCI UART (se12)
+ *   wrap 1 (0xac0000)  se8-se12    NFC (se9), BT HCI UART (se12)
  *   wrap 2 (0xcc0000)  se13-se19   touchscreen (se19)
  *
  * The individual SE nodes are left disabled here and enabled by whatever
@@ -1012,6 +1012,21 @@
 };
 
 &qupv3_id_1 {
+	status = "okay";
+};
+
+/*
+ * The NFC controller sits on SE9 of wrapper 1 and that serial engine has its
+ * FIFO interface disabled in hardware (GENI_IF_DISABLE_RO reports
+ * FIFO_IF_DISABLE), so i2c-qcom-geni can only drive it through GPI DMA.  The
+ * DMA instance of the same wrapper is therefore mandatory for the bus to
+ * probe at all; without it the controller sits in the deferred probe list
+ * with "Failed to get tx DMA ch".
+ *
+ * The other SEs this board uses have FIFO mode available and keep working
+ * without their DMA instance, which is why only this one is enabled.
+ */
+&gpi_dma1 {
 	status = "okay";
 };
 

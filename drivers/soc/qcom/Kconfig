@@ -231,6 +231,17 @@ config QCOM_SPM
 	  to manage cores, L2 low power modes and to configure the internal
 	  Adaptive Voltage Scaler parameters, where supported.
 
+config QCOM_SSC_SENSORS
+	tristate "Qualcomm SSC sensor control interface"
+	depends on ARM64 && OF && REMOTEPROC
+	default m if ARCH_QCOM
+	help
+	  This driver provides the legacy /dev/sensors slow-timer ioctl and
+	  controls the SLPI remote processor through the remoteproc framework.
+
+	  Say yes here to support userspace clients of the Qualcomm SSC
+	  sensor service.
+
 config QCOM_STATS
 	tristate "Qualcomm Sleep stats driver"
 	depends on DEBUG_FS || COMPILE_TEST

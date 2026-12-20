@@ -1,0 +1,136 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/media/i2c/sony,imx586.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Sony IMX586 CMOS Image Sensor
+
+maintainers:
+  - Linux Media maintainers <linux-media@vger.kernel.org>
+
+description: |-
+  The Sony IMX586 is a 48 megapixel CMOS image sensor with a MIPI CSI-2
+  output. It is controlled over I2C and uses separate analog, digital, and
+  I/O supplies.
+
+allOf:
+  - $ref: /schemas/media/video-interface-devices.yaml#
+
+properties:
+  compatible:
+    const: sony,imx586
+
+  reg:
+    maxItems: 1
+
+  clocks:
+    description: 19.2 MHz external clock.
+    maxItems: 1
+
+  clock-names:
+    const: xclk
+
+  assigned-clocks:
+    maxItems: 1
+
+  assigned-clock-rates:
+    maxItems: 1
+
+  avdd-supply:
+    description: Analog supply.
+
+  dvdd-supply:
+    description: Digital core supply.
+
+  iovdd-supply:
+    description: I/O supply.
+
+  vddpll-supply:
+    description: PLL supply (about 1.9 V).
+
+  vddaux-supply:
+    description: Auxiliary supply (3.1 V).
+
+  reset-gpios:
+    description: Active-low sensor reset (XCLR).
+    maxItems: 1
+
+  power-domains:
+    maxItems: 1
+
+  pinctrl-names: true
+
+  pinctrl-0: true
+
+  port:
+    $ref: /schemas/graph.yaml#/$defs/port-base
+    unevaluatedProperties: false
+
+    properties:
+      endpoint:
+        $ref: /schemas/media/video-interfaces.yaml#
+        unevaluatedProperties: false
+
+        properties:
+          data-lanes:
+            items:
+              - const: 1
+              - const: 2
+              - const: 3
+              - const: 4
+
+        required:
+          - data-lanes
+          - link-frequencies
+
+    required:
+      - endpoint
+
+required:
+  - compatible
+  - reg
+  - clocks
+  - avdd-supply
+  - dvdd-supply
+  - iovdd-supply
+  - vddpll-supply
+  - vddaux-supply
+  - reset-gpios
+  - port
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        camera@1a {
+            compatible = "sony,imx586";
+            reg = <0x1a>;
+
+            clocks = <&camcc 0>;
+            clock-names = "xclk";
+            assigned-clocks = <&camcc 0>;
+            assigned-clock-rates = <19200000>;
+
+            avdd-supply = <&vcc3v3_cam>;
+            dvdd-supply = <&vcc1v1_cam>;
+            iovdd-supply = <&vcc1v8_cam>;
+            vddpll-supply = <&vcc1v9_cam>;
+            vddaux-supply = <&vcc3v1_cam>;
+            reset-gpios = <&gpio 28 GPIO_ACTIVE_LOW>;
+
+            port {
+                imx586_ep: endpoint {
+                    data-lanes = <1 2 3 4>;
+                    link-frequencies = /bits/ 64 <891000000>;
+                };
+            };
+        };
+    };
+...

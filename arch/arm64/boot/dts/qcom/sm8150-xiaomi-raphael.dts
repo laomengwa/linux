@@ -241,10 +241,22 @@
 	};
 
 	/*
-	 * Each sensor has a "VDIG_EN" load switch in front of its DVDD.  The
-	 * vendor DT drives it from the camera driver's power up sequence, so
-	 * model it as a switch on top of the PM8150L S8 rail that feeds it.
+	 * Each camera sensor has a "VDIG_EN" load switch in front of DVDD.
+	 * Model them as switches on the PM8150L S8 rail.
 	 */
+	camera_main_vdig: regulator-camera-main-vdig {
+		compatible = "regulator-fixed";
+		regulator-name = "camera_main_vdig";
+		regulator-min-microvolt = <1352000>;
+		regulator-max-microvolt = <1352000>;
+
+		gpio = <&tlmm 90 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+
+		startup-delay-us = <135>;
+		vin-supply = <&vreg_s8c_1p3>;
+	};
+
 	camera_tele_vdig: regulator-camera-tele-vdig {
 		compatible = "regulator-fixed";
 		regulator-name = "camera_tele_vdig";
@@ -252,6 +264,32 @@
 		regulator-max-microvolt = <1352000>;
 
 		gpio = <&tlmm 93 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+
+		startup-delay-us = <135>;
+		vin-supply = <&vreg_s8c_1p3>;
+	};
+
+	camera_ultra_vdig: regulator-camera-ultra-vdig {
+		compatible = "regulator-fixed";
+		regulator-name = "camera_ultra_vdig";
+		regulator-min-microvolt = <1352000>;
+		regulator-max-microvolt = <1352000>;
+
+		gpio = <&tlmm 34 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+
+		startup-delay-us = <135>;
+		vin-supply = <&vreg_s8c_1p3>;
+	};
+
+	camera_front_vdig: regulator-camera-front-vdig {
+		compatible = "regulator-fixed";
+		regulator-name = "camera_front_vdig";
+		regulator-min-microvolt = <1352000>;
+		regulator-max-microvolt = <1352000>;
+
+		gpio = <&tlmm 95 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 
 		startup-delay-us = <135>;
@@ -440,9 +478,9 @@
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
-		vreg_l17a_3p0: ldo17 {
+		vreg_l17a_3p1: ldo17 {
 			regulator-min-microvolt = <2856000>;
-			regulator-max-microvolt = <3008000>;
+			regulator-max-microvolt = <3104000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 	};
@@ -652,23 +690,36 @@
 	status = "okay";
 };
 
+/*
+ * The sensor low-power island runs the Snapdragon Sensor Core: the
+ * accelerometer and gyroscope (an ICM4x6xx on the island's own I2C bus),
+ * the proximity and light sensors, and the registry that describes them
+ * all live behind it.  Its image is the split PIL firmware of the modem
+ * partition (slpi_rp.mdt + slpi_rp.bXX), squashed into a single .mbn with
+ * pil-squasher like the modem image above; slpir.jsn and slpius.jsn, the
+ * service registry entries the island announces itself with, sit next to
+ * it.
+ *
+ * The image is not self-sufficient: the "sensor_process" protection
+ * domain it creates has to be attached to from the AP side over FastRPC
+ * (/dev/fastrpc-sdsp and a userspace FastRPC server).  Until that happens
+ * the domain never finishes initialising and its own watchdog resets the
+ * island every 40 s ("USER-PD DOG detects stalled initialization").
+ */
 &remoteproc_slpi {
-	/*
-	 * The sensor low-power island firmware is the usual split PIL
-	 * image on the modem partition (slpi_rp.mdt + slpi_rp.bXX),
-	 * squashed into a single .mbn with pil-squasher like the modem
-	 * image above; slpir.jsn / slpius.jsn, the sensor registry files
-	 * the SLPI requests at runtime, sit next to it.  The SLPI owns
-	 * the accelerometer, gyroscope, proximity and light sensors.
-	 *
-	 * Leave it off for now: the image boots but its sensor protection
-	 * domain then stalls and trips its own watchdog ("USER-PD DOG
-	 * detects stalled initialization"), so remoteproc resets it every
-	 * 40 s forever.  The sensors need the SSC stack that mainline does
-	 * not have yet, so nothing can use the island in this state; when
-	 * that stack lands, flip this back to "okay".
-	 */
 	firmware-name = "qcom/sm8150/Xiaomi/raphael/slpi_rp.mbn";
+	status = "okay";
+};
+
+/*
+ * The legacy slow-timer character device and the boot/ssr sysfs attributes
+ * the sensor stack drives the island with.
+ */
+/ {
+	ssc-sensors {
+		compatible = "qcom,msm-ssc-sensors";
+		qcom,rproc = <&remoteproc_slpi>;
+	};
 };
 
 /*
@@ -825,11 +876,41 @@
 	};
 
 	/*
+	 * MCLK0 clocks the rear main IMX586 on TLMM GPIO13.
+	 */
+	cam_mclk0_default: cam-mclk0-default-state {
+		pins = "gpio13";
+		function = "cam_mclk";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	/*
 	 * MCLK1 clocks the rear telephoto sensor; the pin is muxed to the
 	 * camera MCLK function, the rate comes from CAM_CC_MCLK1.
 	 */
 	cam_mclk1_default: cam-mclk1-default-state {
 		pins = "gpio14";
+		function = "cam_mclk";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	/*
+	 * MCLK2 clocks the front S5K3T2 on TLMM GPIO15.
+	 */
+	cam_mclk2_default: cam-mclk2-default-state {
+		pins = "gpio15";
+		function = "cam_mclk";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	/*
+	 * MCLK3 clocks the rear ultrawide S5K3L6 on TLMM GPIO16.
+	 */
+	cam_mclk3_default: cam-mclk3-default-state {
+		pins = "gpio16";
 		function = "cam_mclk";
 		drive-strength = <2>;
 		bias-disable;
@@ -1157,20 +1238,16 @@
  * cannot be described as ordinary I2C devices.
  */
 /*
- * Camera Control Interface.  The sensors themselves are not described yet --
- * the mainline camera subsystem has no SM8150 support and there is no sensor
- * driver for this board's modules -- but the CCI is a plain I2C controller,
- * so enabling it makes the buses reachable and lets the wiring be checked
- * with i2cdetect once the sensor rails are on.
+ * The Android DTS describes generic camera slots; module mappings come from
+ * the camera logs. IMX586, OV8856, S5K3L6 and S5K3T2 have sensor drivers.
  */
 &cci {
 	status = "okay";
 };
 
 /*
- * The camera subsystem itself.  The rear telephoto sensor is wired to
- * CSIPHY2, which is the receiver the vendor tree points its second sensor
- * slot at.
+ * SM8150 CAMSS is supported by the mainline driver. The main, front, tele
+ * and ultrawide sensors use CSIPHY0, CSIPHY1, CSIPHY2 and CSIPHY3.
  */
 &camss {
 	status = "okay";
@@ -1178,6 +1255,24 @@
 	vdda-phy-supply = <&vreg_l3c_1p2>;
 
 	ports {
+		port@0 {
+			csiphy0_ep: endpoint {
+				clock-lanes = <7>;
+				data-lanes = <0 1 2 3>;
+				link-frequencies = /bits/ 64 <891000000>;
+				remote-endpoint = <&camera_main_ep>;
+			};
+		};
+
+		port@1 {
+			csiphy1_ep: endpoint {
+				clock-lanes = <7>;
+				data-lanes = <0 1 2 3>;
+				link-frequencies = /bits/ 64 <310400000>;
+				remote-endpoint = <&camera_front_ep>;
+			};
+		};
+
 		port@2 {
 			csiphy2_ep: endpoint {
 				clock-lanes = <7>;
@@ -1185,6 +1280,129 @@
 				link-frequencies = /bits/ 64
 					<360000000 180000000>;
 				remote-endpoint = <&camera_tele_ep>;
+			};
+		};
+
+		port@3 {
+			csiphy3_ep: endpoint {
+				clock-lanes = <7>;
+				data-lanes = <0 1 2 3>;
+				link-frequencies = /bits/ 64 <600000000>;
+				remote-endpoint = <&camera_ultra_ep>;
+			};
+		};
+	};
+};
+
+/*
+ * The front S5K3T2 is vendor slot 2 on CCI master 0 and CSIPHY1.
+ * Its 8-bit slave address 0xac maps to Linux's 7-bit address 0x56.
+ */
+&cci_i2c0 {
+	camera_front: camera@56 {
+		compatible = "samsung,s5k3t2";
+		reg = <0x56>;
+
+		clocks = <&camcc CAM_CC_MCLK2_CLK>;
+		assigned-clocks = <&camcc CAM_CC_MCLK2_CLK>;
+		assigned-clock-rates = <19200000>;
+		power-domains = <&camcc TITAN_TOP_GDSC>;
+
+		reset-gpios = <&tlmm 12 GPIO_ACTIVE_LOW>;
+
+		dovdd-supply = <&camera_viodd_ldo>;
+		avdd-supply = <&vreg_bob>;
+		dvdd-supply = <&camera_front_vdig>;
+		vddaux-supply = <&vreg_l17a_3p1>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_mclk2_default>;
+
+		orientation = <0>;
+		rotation = <270>;
+
+		port {
+			camera_front_ep: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <310400000>;
+				remote-endpoint = <&csiphy1_ep>;
+			};
+		};
+	};
+};
+
+/*
+ * The rear main IMX586 is vendor slot 0 on CCI master 0 and CSIPHY0.
+ * Its 8-bit slave address 0x34 maps to Linux's 7-bit address 0x1a.
+ */
+&cci_i2c0 {
+	camera_main: camera@1a {
+		compatible = "sony,imx586";
+		reg = <0x1a>;
+
+		clocks = <&camcc CAM_CC_MCLK0_CLK>;
+		clock-names = "xclk";
+		assigned-clocks = <&camcc CAM_CC_MCLK0_CLK>;
+		assigned-clock-rates = <24000000>;
+		power-domains = <&camcc TITAN_TOP_GDSC>;
+
+		reset-gpios = <&tlmm 28 GPIO_ACTIVE_LOW>;
+
+		avdd-supply = <&vreg_bob>;
+		dvdd-supply = <&camera_main_vdig>;
+		iovdd-supply = <&camera_viodd_ldo>;
+		vddpll-supply = <&vreg_s5a_2p0>;
+		vddaux-supply = <&vreg_l17a_3p1>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_mclk0_default>;
+
+		orientation = <1>;
+		rotation = <90>;
+
+		port {
+			camera_main_ep: endpoint {
+				data-lanes = <1 2 3 4>;
+				clock-noncontinuous;
+				link-frequencies = /bits/ 64 <891000000>;
+				remote-endpoint = <&csiphy0_ep>;
+			};
+		};
+	};
+};
+
+/*
+ * The rear ultrawide S5K3L6 is vendor slot 3 on CCI master 0 and CSIPHY3.
+ * Its logged 8-bit slave address 0x20 maps to Linux's 7-bit address 0x10.
+ */
+&cci_i2c0 {
+	camera_ultra: camera@10 {
+		compatible = "samsung,s5k3l6";
+		reg = <0x10>;
+
+		clocks = <&camcc CAM_CC_MCLK3_CLK>;
+		assigned-clocks = <&camcc CAM_CC_MCLK3_CLK>;
+		assigned-clock-rates = <19200000>;
+		power-domains = <&camcc TITAN_TOP_GDSC>;
+
+		reset-gpios = <&tlmm 23 GPIO_ACTIVE_LOW>;
+
+		vddio-supply = <&camera_viodd_ldo>;
+		vdda-supply = <&vreg_bob>;
+		vddd-supply = <&camera_ultra_vdig>;
+		vddaux-supply = <&vreg_l17a_3p1>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_mclk3_default>;
+
+		orientation = <1>;
+		rotation = <90>;
+
+		port {
+			camera_ultra_ep: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <600000000>;
+				remote-endpoint = <&csiphy3_ep>;
 			};
 		};
 	};
@@ -1220,6 +1438,7 @@
 		dovdd-supply = <&camera_viodd_ldo>;
 		avdd-supply = <&vreg_bob>;
 		dvdd-supply = <&camera_tele_vdig>;
+		vddaux-supply = <&vreg_l17a_3p1>;
 
 		pinctrl-names = "default";
 		pinctrl-0 = <&cam_mclk1_default>;

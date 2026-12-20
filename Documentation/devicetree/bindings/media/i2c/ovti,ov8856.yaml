@@ -31,6 +31,9 @@ properties:
   clocks:
     maxItems: 1
 
+  power-domains:
+    maxItems: 1
+
   clock-names:
     description:
       Input clock for the sensor.
@@ -53,6 +56,10 @@ properties:
   dvdd-supply:
     description:
       Definition of the regulator used as digital power supply.
+
+  vddaux-supply:
+    description:
+      Definition of the regulator used as auxiliary power supply.
 
   reset-gpios:
     description:
@@ -124,6 +131,7 @@ examples:
             avdd-supply = <&mt6358_vcama2_reg>;
             dvdd-supply = <&mt6358_vcamd_reg>;
             dovdd-supply = <&mt6358_vcamio_reg>;
+            vddaux-supply = <&vdd_cam_aux>;
 
             port {
                 wcam_out: endpoint {

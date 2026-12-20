@@ -1,0 +1,17 @@
+What:		/sys/bus/platform/devices/.../boot
+Date:		December 2026
+KernelVersion:	7.3
+Contact:	linux-arm-msm@vger.kernel.org
+Description:
+		Writing "1" boots the SLPI remote processor using the
+		remoteproc framework. Writing "0" releases the boot reference
+		held by this driver. Repeated writes of the current state are
+		accepted without changing the remoteproc reference count.
+
+What:		/sys/bus/platform/devices/.../ssr
+Date:		December 2026
+KernelVersion:	7.3
+Contact:	linux-arm-msm@vger.kernel.org
+Description:
+		Writing "1" shuts down and reboots the SLPI remote processor.
+		The driver must hold a boot reference before this operation.

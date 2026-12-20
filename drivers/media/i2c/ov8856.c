@@ -1423,6 +1423,7 @@ struct ov8856 {
 
 	struct clk		*xvclk;
 	struct gpio_desc	*reset_gpio;
+	struct regulator	*vddaux;
 	struct regulator_bulk_data supplies[ARRAY_SIZE(ov8856_supply_names)];
 
 	/* V4L2 Controls */
@@ -2103,11 +2104,23 @@ static int ov8856_power_on(struct device *dev)
 		goto disable_clk;
 	}
 
+	if (ov8856->vddaux) {
+		ret = regulator_enable(ov8856->vddaux);
+		if (ret) {
+			dev_err(dev, "failed to enable auxiliary supply: %d\n",
+				ret);
+			goto disable_regulators;
+		}
+	}
+
 	gpiod_set_value_cansleep(ov8856->reset_gpio, 0);
 	usleep_range(1500, 1800);
 
 	return 0;
 
+disable_regulators:
+	regulator_bulk_disable(ARRAY_SIZE(ov8856_supply_names),
+			       ov8856->supplies);
 disable_clk:
 	gpiod_set_value_cansleep(ov8856->reset_gpio, 1);
 	clk_disable_unprepare(ov8856->xvclk);
@@ -2119,16 +2132,28 @@ static int ov8856_power_off(struct device *dev)
 {
 	struct v4l2_subdev *sd = dev_get_drvdata(dev);
 	struct ov8856 *ov8856 = to_ov8856(sd);
+	int ret = 0, bulk_ret;
 
 	if (is_acpi_node(dev_fwnode(dev)))
 		return 0;
 
 	gpiod_set_value_cansleep(ov8856->reset_gpio, 1);
-	regulator_bulk_disable(ARRAY_SIZE(ov8856_supply_names),
-			       ov8856->supplies);
+	if (ov8856->vddaux) {
+		ret = regulator_disable(ov8856->vddaux);
+		if (ret)
+			dev_err(dev, "failed to disable auxiliary supply: %d\n",
+				ret);
+	}
+	bulk_ret = regulator_bulk_disable(ARRAY_SIZE(ov8856_supply_names),
+					  ov8856->supplies);
+	if (bulk_ret) {
+		dev_err(dev, "failed to disable regulators: %d\n", bulk_ret);
+		if (!ret)
+			ret = bulk_ret;
+	}
 	clk_disable_unprepare(ov8856->xvclk);
 
-	return 0;
+	return ret;
 }
 
 static int ov8856_set_format(struct v4l2_subdev *sd,
@@ -2307,6 +2332,15 @@ static int ov8856_get_hwcfg(struct ov8856 *ov8856)
 					      ov8856->supplies);
 		if (ret)
 			return ret;
+
+		ov8856->vddaux = devm_regulator_get_optional(dev, "vddaux");
+		if (IS_ERR(ov8856->vddaux)) {
+			ret = PTR_ERR(ov8856->vddaux);
+			if (ret != -ENODEV)
+				return dev_err_probe(dev, ret,
+						     "failed to get auxiliary supply\n");
+			ov8856->vddaux = NULL;
+		}
 	}
 
 	ep = fwnode_graph_get_next_endpoint(fwnode, NULL);

@@ -902,49 +902,6 @@ free_err:
 	return rc;
 }
 
-extern char *saved_command_line;
-static int aw2015_led_get_board_version(void)
-{
-	int version = 0;
-	char boot[5] = {'\0'};
-	char *match = (char *) strnstr(saved_command_line,
-				"androidboot.hwlevel=",
-				strlen(saved_command_line));
-	if (match) {
-		memcpy(boot, (match + strlen("androidboot.hwlevel=")),
-			sizeof(boot) - 1);
-		pr_info("%s: hwlevel is %s\n", __func__, boot);
-		if (!strncmp(boot, "P0.1", strlen("P0.1")))
-			version = 0;
-		else if (!strncmp(boot, "P1", strlen("P1")))
-			version = 1;
-		else if (!strncmp(boot, "P2", strlen("P2")))
-			version = 2;
-		else if (!strncmp(boot, "MP", strlen("MP")))
-			version = 3;
-		else
-			version = 4;
-	}
-	return version;
-}
-
-static bool aw2015_led_is_global(void)
-{
-	bool global = false;
-	char boot[3] = {'\0'};
-	char *match = (char *) strnstr(saved_command_line,
-				"androidboot.hwc=",
-				strlen(saved_command_line));
-	if (match) {
-		memcpy(boot, (match + strlen("androidboot.hwc=")),
-			sizeof(boot) - 1);
-		pr_info("%s: hw country is %s\n", __func__, boot);
-		if (!strncmp(boot, "GL", strlen("GL")))
-			global = true;
-	}
-	return global;
-}
-
 static int aw2015_led_probe(struct i2c_client *client)
 {
 	struct aw2015_led *led_array;
@@ -957,27 +914,9 @@ static int aw2015_led_probe(struct i2c_client *client)
 
 	right = of_property_read_bool(node, "xiaomi,rgb-led-right");
 
-	/* China/India P2 has double aw2015s, one for left, the other for right.
-	 * Note: Global P1 is based on China P2 */
-	if (right && aw2015_led_get_board_version() < 2 && !aw2015_led_is_global()) {
-		pr_info("%s: China/India P0.1 and P1 hardware don't have right aw2015\n", __func__);
-		return -EINVAL;
-	}
-
 	num_leds = of_get_child_count(node);
 	if (!num_leds)
 		return -EINVAL;
-
-	/* China/India P1 AS4 and AS5 use gpio to switch right leds */
-	if (!right && aw2015_led_get_board_version() == 1 && !aw2015_led_is_global()) {
-		right_led_en_gpio = devm_gpiod_get_optional(&client->dev, "enable",
-							    GPIOD_OUT_LOW);
-		if (IS_ERR(right_led_en_gpio)) {
-			pr_err("%s: failed to get right LED enable gpio: %ld\n",
-			       __func__, PTR_ERR(right_led_en_gpio));
-			right_led_en_gpio = NULL;
-		}
-	}
 
 	led_array = devm_kzalloc(&client->dev,
 			(sizeof(struct aw2015_led) * num_leds), GFP_KERNEL);

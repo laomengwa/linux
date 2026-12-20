@@ -184,6 +184,11 @@
 		#sound-dai-cells = <1>;
 	};
 
+	/*
+	 * SDX55M modem sideband lines and its PMIC power-on/reset block.
+	 * mhi-pci-generic uses this node to warm-reset the modem and watch
+	 * the AP2MDM/MDM2AP handshake before bringing MHI up.
+	 */
 	sdx55m-esoc-diag {
 		compatible = "xiaomi,lmi-sdx55m-esoc-diag";
 		modem-pmic = <&sdx55m_modem_pmic>;
@@ -487,6 +492,18 @@
 		reg = <0x0 0xb0400000 0x0 0x01000000>;
 		label = "disp_rdump_region";
 	};
+
+	/*
+	 * Remote filesystem shared memory for the SDX55M modem, matching the
+	 * 3 MiB buffer requested by rmtfs on this platform.
+	 */
+	rmtfs_mem: rmtfs@c8000000 {
+		compatible = "qcom,rmtfs-mem";
+		reg = <0x0 0xc8000000 0x0 0x300000>;
+		no-map;
+
+		qcom,client-id = <1>;
+	};
 };
 
 &adsp {
@@ -617,6 +634,8 @@
 	status = "okay";
 };
 
+/* SDX55M enumerates on PCIe2 as 17cb:0306 and is driven by MHI. */
+
 &pcie2_phy {
 	vdda-phy-supply = <&vreg_l5a_0p875>;
 	vdda-pll-supply = <&vreg_l9a_1p2>;
@@ -666,6 +685,15 @@
 		irq-gpios = <&tlmm 111 GPIO_ACTIVE_HIGH>;
 		clkreq-gpios = <&tlmm 7 GPIO_ACTIVE_HIGH>;
 
+		/*
+		 * The controller's 1.8 V rail is shared with the touch panel
+		 * I/O supply (PM8150A LDO1).  Keep it voted from the NFC
+		 * driver so the transceiver input is never left floating.
+		 */
+		qcom,nq-vdd-1p8-supply = <&vreg_l1c_1p8>;
+		qcom,nq-vdd-1p8-voltage = <1800000 1800000>;
+		qcom,nq-vdd-1p8-current = <157000>;
+
 		interrupt-parent = <&tlmm>;
 		interrupts = <111 IRQ_TYPE_LEVEL_HIGH>;
 
@@ -680,14 +708,19 @@
 	clock-frequency = <100000>;
 	status = "okay";
 
-	tfa9874: codec@34 {
+	/*
+	 * LMI wires the TFA9874 to primary MI2S, unlike raphael's
+	 * quaternary MI2S link.  PA reset is TLMM 114 and the interrupt
+	 * line is TLMM 100, as in the vendor device tree.
+	 */
+	tfa9874: amplifier@34 {
 		compatible = "nxp,tfa9874";
 		reg = <0x34>;
 
 		reset-gpios = <&tlmm 114 GPIO_ACTIVE_HIGH>;
 
-		pinctrl-0 = <&smartpa_int_active &smartpa_enable_active>;
 		pinctrl-names = "default";
+		pinctrl-0 = <&smartpa_int_active &smartpa_enable_active>;
 
 		sound-name-prefix = "Speaker";
 		#sound-dai-cells = <0>;
@@ -1506,7 +1539,7 @@
 		pins = "gpio114";
 		function = "gpio";
 		drive-strength = <2>;
-		bias-pull-down;
+		bias-disable;
 		output-low;
 	};
 

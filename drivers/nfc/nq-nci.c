@@ -691,7 +691,7 @@ static int nfc_ldo_config(struct i2c_client *client, struct nqx_dev *nqx_dev)
 		}
 	} else {
 		nqx_dev->reg = NULL;
-		dev_err(&client->dev,
+		dev_dbg(&client->dev,
 			"%s: regulator entry not present\n", __func__);
 		// return success as it's optional to configure LDO
 		return 0;
@@ -711,7 +711,7 @@ static int nfc_ldo_config(struct i2c_client *client, struct nqx_dev *nqx_dev)
  * nfc_ldo_unvote()
  * @nqx_dev: NFC device containing regulator handle
  *
- * set voltage and load to zero and disable regulator
+ * release the load vote and disable the regulator
  *
  * Return: 0 on success and -ve on failure
  */
@@ -731,12 +731,6 @@ static int nfc_ldo_unvote(struct nqx_dev *nqx_dev)
 		return ret;
 	}
 	nqx_dev->is_vreg_enabled = false;
-
-	ret =  regulator_set_voltage(nqx_dev->reg, 0, NFC_VDDIO_MAX);
-	if (ret < 0) {
-		dev_err(dev, "%s:set voltage failed\n", __func__);
-		return ret;
-	}
 
 	ret = regulator_set_load(nqx_dev->reg, 0);
 	if (ret < 0)
@@ -1382,7 +1376,7 @@ static int nfc_parse_dt(struct device *dev, struct nqx_platform_data *pdata)
 			(u32 *) pdata->vdd_levels,
 			ARRAY_SIZE(pdata->vdd_levels));
 	if (r) {
-		dev_err(dev, "error reading NFC VDDIO min and max value\n");
+		dev_dbg(dev, "NFC VDDIO min/max not specified, using defaults\n");
 		// set default as per datasheet
 		pdata->vdd_levels[0] = NFC_VDDIO_MIN;
 		pdata->vdd_levels[1] = NFC_VDDIO_MAX;
@@ -1392,7 +1386,7 @@ static int nfc_parse_dt(struct device *dev, struct nqx_platform_data *pdata)
 	r = of_property_read_u32(np, NFC_LDO_CUR_DT_NAME,
 				 (u32 *)&pdata->max_current);
 	if (r) {
-		dev_err(dev, "error reading NFC current value\n");
+		dev_dbg(dev, "NFC current not specified, using default\n");
 		// set default as per datasheet
 		pdata->max_current = NFC_CURRENT_MAX;
 	}

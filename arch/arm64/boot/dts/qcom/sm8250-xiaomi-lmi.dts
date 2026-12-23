@@ -1338,6 +1338,7 @@
 
 	bluetooth {
 		compatible = "qcom,qca6390-bt";
+		local-bd-address = [e9 e9 12 7f 03 02];
 		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
 		vddaon-supply = <&vreg_pmu_aon_0p59>;
 		vddbtcmx-supply = <&vreg_pmu_btcmx_0p85>;

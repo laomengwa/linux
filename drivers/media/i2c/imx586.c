@@ -1415,6 +1415,7 @@ static void imx586_set_framing_limits(struct imx586 *imx586)
 
 /* TODO */
 static int imx586_set_pad_format(struct v4l2_subdev *sd,
+				 const struct v4l2_subdev_client_info *ci,
 				 struct v4l2_subdev_state *sd_state,
 				 struct v4l2_subdev_format *fmt)
 {
@@ -1765,6 +1766,7 @@ static int imx586_identify_module(struct imx586 *imx586, u32 expected_id)
 }
 
 static int imx586_get_selection(struct v4l2_subdev *sd,
+				const struct v4l2_subdev_client_info *ci,
 				struct v4l2_subdev_state *sd_state,
 				struct v4l2_subdev_selection *sel)
 {

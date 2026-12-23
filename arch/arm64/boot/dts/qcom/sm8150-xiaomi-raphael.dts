@@ -1256,6 +1256,15 @@
 };
 
 /*
+ * Both CCI controllers are in use: the main, front and telephoto sensors
+ * sit on the first one (its two masters are i2c-4 and i2c-5), the
+ * ultrawide on master 0 of the second one.
+ */
+&cci1 {
+	status = "okay";
+};
+
+/*
  * SM8150 CAMSS is supported by the mainline driver. The main, front, tele
  * and ultrawide sensors use CSIPHY0, CSIPHY1, CSIPHY2 and CSIPHY3.
  */
@@ -1382,10 +1391,11 @@
 };
 
 /*
- * The rear ultrawide S5K3L6 is vendor slot 3 on CCI master 0 and CSIPHY3.
- * Its logged 8-bit slave address 0x20 maps to Linux's 7-bit address 0x10.
+ * The rear ultrawide S5K3L6 is vendor slot 3, on master 0 of the second CCI
+ * controller (the vendor tree's cci-device 1) and CSIPHY3.  Its logged 8-bit
+ * slave address 0x20 maps to Linux's 7-bit address 0x10.
  */
-&cci_i2c0 {
+&cci1_i2c0 {
 	camera_ultra: camera@10 {
 		compatible = "samsung,s5k3l6";
 		reg = <0x10>;

@@ -3978,7 +3978,7 @@
 		 */
 		cci: cci@ac4a000 {
 			compatible = "qcom,sm8150-cci";
-			reg = <0 0x0ac4a000 0 0x4000>;
+			reg = <0 0x0ac4a000 0 0x1000>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 
@@ -4026,7 +4026,7 @@
 		 */
 		cci1: cci@ac4b000 {
 			compatible = "qcom,sm8150-cci";
-			reg = <0 0x0ac4b000 0 0x4000>;
+			reg = <0 0x0ac4b000 0 0x1000>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 

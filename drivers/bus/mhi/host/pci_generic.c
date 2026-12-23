@@ -30,6 +30,7 @@
 #define MHI_SDX55M_ESOC_REQ_IMG_WINDOW_MS 0
 #define MHI_SDX55M_ESOC_POLL_INTERVAL_MS 500
 #define MHI_SDX55M_ESOC_POLL_SAMPLES 24
+#define MHI_SDX55M_ESOC_POLL_MAX 1200
 #define MHI_SDX55M_MDM2AP_STATUS_TIMEOUT_MS 120000
 #define MHI_SDX55M_MODEM_PON_BASE 0x800
 #define MHI_SDX55M_PON_SW_RST_S2_CTL 0x62
@@ -1796,6 +1797,61 @@ static void mhi_sdx55m_esoc_request_irq(struct mhi_pci_device *mhi_pdev,
 			 name, irq);
 }
 
+static void mhi_sdx55m_log_er_state(struct mhi_pci_device *mhi_pdev,
+				    const char *stage)
+{
+	struct mhi_controller *mhi_cntrl = &mhi_pdev->mhi_cntrl;
+	struct mhi_event_ctxt *ctxt;
+	struct mhi_event *mhi_event;
+	struct mhi_ring *ring;
+	unsigned int host_rp, host_wp, dev_rp;
+
+	if (!mhi_cntrl->mhi_ctxt || !mhi_cntrl->mhi_event ||
+	    !mhi_cntrl->mhi_dev)
+		return;
+
+	mhi_event = &mhi_cntrl->mhi_event[0];
+	ring = &mhi_event->ring;
+	if (!ring->base || !ring->el_size)
+		return;
+
+	ctxt = &mhi_cntrl->mhi_ctxt->er_ctxt[mhi_event->er_index];
+	host_rp = ((u8 *)ring->rp - (u8 *)ring->base) / ring->el_size;
+	host_wp = ((u8 *)ring->wp - (u8 *)ring->base) / ring->el_size;
+	dev_rp = (le64_to_cpu(ctxt->rp) - ring->iommu_base) / ring->el_size;
+
+	dev_info(&mhi_cntrl->mhi_dev->dev,
+		 "SDX55M ER0 %s: host_rp=%u host_wp=%u dev_rp=%u\n",
+		 stage, host_rp, host_wp, dev_rp);
+
+	if (mhi_cntrl->max_chan > 3) {
+		struct mhi_chan_ctxt *ul = &mhi_cntrl->mhi_ctxt->chan_ctxt[2];
+		struct mhi_chan_ctxt *dl = &mhi_cntrl->mhi_ctxt->chan_ctxt[3];
+		struct mhi_chan *ul_chan = &mhi_cntrl->mhi_chan[2];
+		struct mhi_ring *tre = &ul_chan->tre_ring;
+		struct mhi_ring_element *el = tre->rp;
+
+		dev_info(&mhi_cntrl->mhi_dev->dev,
+			 "SDX55M ch2 %s: cfg=%#x rbase=%#llx rlen=%#llx | ch3 cfg=%#x rbase=%#llx rlen=%#llx\n",
+			 stage, le32_to_cpu(ul->chcfg),
+			 (unsigned long long)le64_to_cpu(ul->rbase),
+			 (unsigned long long)le64_to_cpu(ul->rlen),
+			 le32_to_cpu(dl->chcfg),
+			 (unsigned long long)le64_to_cpu(dl->rbase),
+			 (unsigned long long)le64_to_cpu(dl->rlen));
+
+		if (tre->base && tre->el_size)
+			dev_info(&mhi_cntrl->mhi_dev->dev,
+				 "SDX55M ch2 tre %s: rp=%zu wp=%zu head %#llx %#x %#x\n",
+				 stage,
+				 ((u8 *)tre->rp - (u8 *)tre->base) / tre->el_size,
+				 ((u8 *)tre->wp - (u8 *)tre->base) / tre->el_size,
+				 (unsigned long long)le64_to_cpu(el->ptr),
+				 le32_to_cpu(el->dword[0]),
+				 le32_to_cpu(el->dword[1]));
+	}
+}
+
 static void mhi_sdx55m_esoc_poll_work(struct work_struct *work)
 {
 	struct mhi_sdx55m_esoc_diag *diag = container_of(to_delayed_work(work),
@@ -1808,11 +1864,34 @@ static void mhi_sdx55m_esoc_poll_work(struct work_struct *work)
 		return;
 
 	diag->poll_count++;
-	mhi_sdx55m_esoc_diag_log(mhi_pdev, "ESOC_REQ_IMG/SBL poll", true);
+
+	/*
+	 * The SDX55M SBL does not raise an MSI for its event ring on this
+	 * platform, so drain the rings from process context instead.
+	 */
+	mhi_poll_events(&mhi_pdev->mhi_cntrl);
+	if (diag->poll_count <= MHI_SDX55M_ESOC_POLL_SAMPLES) {
+		mhi_sdx55m_esoc_diag_log(mhi_pdev, "ESOC_REQ_IMG/SBL poll", true);
+		mhi_sdx55m_log_er_state(mhi_pdev, "poll");
+	}
+
+	/*
+	 * If the SBL event got lost, force the transition based on the
+	 * execution environment reported by the device itself.
+	 */
+	if (mhi_pdev->mhi_cntrl.ee != MHI_EE_SBL &&
+	    !MHI_PM_IN_ERROR_STATE(mhi_pdev->mhi_cntrl.pm_state) &&
+	    mhi_get_exec_env(&mhi_pdev->mhi_cntrl) == MHI_EE_SBL) {
+		dev_info(&mhi_pdev->mhi_cntrl.mhi_dev->dev,
+			 "SDX55M: device is in SBL without an EE event, queueing SBL transition\n");
+		mhi_queue_state_transition(&mhi_pdev->mhi_cntrl,
+					   DEV_ST_TRANSITION_SBL);
+	}
 	if (mhi_sdx55m_gpio_get_value(diag->mdm2ap_status) > 0)
 		mhi_sdx55m_esoc_diag_mark_boot_state(mhi_pdev, "ESOC_BOOT_STATE poll");
 
-	if (diag->poll_count < MHI_SDX55M_ESOC_POLL_SAMPLES)
+	if (diag->poll_count < MHI_SDX55M_ESOC_POLL_MAX &&
+	    !MHI_IN_MISSION_MODE(mhi_pdev->mhi_cntrl.ee))
 		schedule_delayed_work(&diag->poll_work,
 				      msecs_to_jiffies(MHI_SDX55M_ESOC_POLL_INTERVAL_MS));
 }

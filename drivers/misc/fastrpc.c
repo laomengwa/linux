@@ -1101,7 +1101,8 @@ static int fastrpc_get_args(u32 kernel, struct fastrpc_invoke_ctx *ctx)
 
 	ctx->msg_sz = pkt_size;
 
-	if (ctx->fl->sctx->sid && ctx->fl->pd != SENSORS_PD)
+	if (ctx->fl->sctx->sid &&
+	    (ctx->fl->pd != SENSORS_PD || of_machine_is_compatible("qcom,sm8250")))
 		err = fastrpc_buf_alloc(ctx->fl, dev, pkt_size, &ctx->buf);
 	else
 		err = fastrpc_remote_heap_alloc(ctx->fl, dev, pkt_size, &ctx->buf);

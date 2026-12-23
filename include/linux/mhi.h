@@ -777,6 +777,16 @@ int mhi_queue_buf(struct mhi_device *mhi_dev, enum dma_data_direction dir,
 		  void *buf, size_t len, enum mhi_flags mflags);
 
 /**
+ * mhi_poll_events - Process pending events without an interrupt
+ * @mhi_cntrl: MHI controller
+ *
+ * Some devices do not raise a device-to-host interrupt for a subset of the
+ * event rings. Callers may use this helper to drain the event rings from
+ * process context. It is a no-op when no events are pending.
+ */
+void mhi_poll_events(struct mhi_controller *mhi_cntrl);
+
+/**
  * mhi_queue_skb - Send or receive SKBs from client device over MHI channel
  * @mhi_dev: Device associated with the channels
  * @dir: DMA direction for the channel

@@ -530,4 +530,18 @@ config LOONGSON2_THERMAL
 	  is higher than the high temperature threshold or lower than the low
 	  temperature threshold, the interrupt will occur.
 
+config CPU_THERMAL_AGG
+	tristate "Aggregate CPU temperature thermal zone"
+	depends on THERMAL && OF
+	help
+	  Register a thermal zone named "cpu-thermal" that reports the hottest
+	  of the per-core CPU sensors. Boards whose thermal sensors are exposed
+	  as one zone per core (for example "cpu0-thermal") otherwise have no
+	  zone with the generic "cpu-thermal" name that monitoring tools look
+	  for.
+
+	  The zone is instantiated from a board device tree node compatible
+	  with "linux,cpu-thermal-agg"; nothing is registered on boards that do
+	  not describe such a node.
+
 endif

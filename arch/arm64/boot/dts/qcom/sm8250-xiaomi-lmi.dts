@@ -1333,6 +1333,11 @@
 
 	bluetooth {
 		compatible = "qcom,qca6390-bt";
+		/* QCA6390 NVM carries no usable address, so the kernel expects
+		 * the device tree to provide one. The array is little-endian
+		 * (bdaddr_t order), i.e. this is 02:03:7f:12:e9:e9 on air.
+		 */
+		local-bd-address = [e9 e9 12 7f 03 02];
 		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
 		vddaon-supply = <&vreg_pmu_aon_0p59>;
 		vddbtcmx-supply = <&vreg_pmu_btcmx_0p85>;

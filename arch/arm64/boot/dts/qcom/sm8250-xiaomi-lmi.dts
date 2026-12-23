@@ -1318,6 +1318,11 @@
 	};
 };
 
+&slpi {
+	firmware-name = "qcom/sm8250/slpi.mbn";
+	status = "okay";
+};
+
 &swr2 {
 	status = "okay";
 

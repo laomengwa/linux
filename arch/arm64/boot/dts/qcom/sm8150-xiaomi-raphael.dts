@@ -720,6 +720,16 @@
 		compatible = "qcom,msm-ssc-sensors";
 		qcom,rproc = <&remoteproc_slpi>;
 	};
+
+	/*
+	 * TSENS exposes one thermal zone per CPU core ("cpu0-thermal",
+	 * "cpu7-top-thermal", ...), so no zone carries the generic
+	 * "cpu-thermal" name that monitoring tools look for.  Aggregate
+	 * the per-core sensors into a single zone under that name.
+	 */
+	cpu-thermal {
+		compatible = "linux,cpu-thermal-agg";
+	};
 };
 
 /*

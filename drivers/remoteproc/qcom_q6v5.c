@@ -234,8 +234,18 @@ int qcom_q6v5_request_stop(struct qcom_q6v5 *q6v5, struct qcom_sysmon *sysmon)
 
 	q6v5->running = false;
 
-	/* A watchdog/fatal IRQ clears running; logical crashes still need a stop. */
-	if (!was_running || qcom_sysmon_shutdown_acked(sysmon))
+	/*
+	 * A watchdog/fatal IRQ clears running; logical crashes still need a stop.
+	 *
+	 * A crashed subsystem, however, has no firmware left that could
+	 * acknowledge the request.  Wait for it anyway and this worker parks for
+	 * five seconds with the modem already gone - long enough for the CPU to
+	 * enter cluster power collapse on SM8150 and never come back, which
+	 * takes the whole machine down with it.  The PAS shutdown that follows
+	 * force-stops the subsystem regardless, so skip the handshake.
+	 */
+	if (!was_running || qcom_sysmon_shutdown_acked(sysmon) ||
+	    q6v5->rproc->state == RPROC_CRASHED)
 		return 0;
 
 	qcom_smem_state_update_bits(q6v5->state,

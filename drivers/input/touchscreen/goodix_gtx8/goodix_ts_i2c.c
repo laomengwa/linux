@@ -1805,13 +1805,20 @@ static int goodix_esd_check(struct goodix_ts_device *dev)
 	/*check dynamic esd*/
 	r = dev->hw_ops->read_trans(dev, TS_REG_ESD_TICK_R, &data, 1);
 
-	if (r < 0 || (data == GOODIX_ESD_TICK_WRITE_DATA)) {
-		ts_info("dynamic esd occur, r:%d, data:0x%02x", r, data);
-		r = -EINVAL;
-		goto exit;
+	/*
+	 * A failed transfer is a bus problem, not an ESD event: report it as
+	 * such so the caller can tell the two cases apart.
+	 */
+	if (r < 0) {
+		ts_err("esd check read failed, r:%d", r);
+		return r;
 	}
 
-exit:
+	if (data == GOODIX_ESD_TICK_WRITE_DATA) {
+		ts_info("dynamic esd occur, r:%d, data:0x%02x", r, data);
+		r = -EINVAL;
+	}
+
 	return r;
 }
 

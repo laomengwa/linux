@@ -1499,6 +1499,10 @@ void goodix_ts_pen_dev_remove(struct goodix_ts_core *core_data)
 	core_data->pen_dev = NULL;
 }
 
+#define GOODIX_ESD_INTERVAL		(2 * HZ)
+#define GOODIX_ESD_RETRY_MAX		3
+#define GOODIX_ESD_BACKOFF_MAX		(60 * HZ)
+
 /**
  * goodix_ts_esd_work - check hardware status and recovery
  *  the hardware if needed.
@@ -1512,6 +1516,7 @@ static void goodix_ts_esd_work(struct work_struct *work)
 			struct goodix_ts_core, ts_esd);
 	const struct goodix_ts_hw_ops *hw_ops = ts_hw_ops(core);
 	u8 data = GOODIX_ESD_TICK_WRITE_DATA;
+	unsigned long delay = GOODIX_ESD_INTERVAL;
 	int r = 0;
 
 	if (!atomic_read(&ts_esd->esd_on))
@@ -1528,9 +1533,36 @@ static void goodix_ts_esd_work(struct work_struct *work)
 		/*init dynamic esd*/
 		r = hw_ops->write_trans(core->ts_dev, core->ts_dev->reg.esd,
 					&data, 1);
-		if (r < 0)
-			ts_err("failed init dynamic esd");
+		if (r < 0) {
+			/*
+			 * A check that keeps failing is not necessarily an ESD
+			 * event: the chip cannot answer because the I2C
+			 * controller is wedged, or because the panel that
+			 * feeds its rails is down.  Cycling the rails does not
+			 * cure either, so stop retrying every two seconds and
+			 * back off instead, otherwise a single stuck bus turns
+			 * into tens of thousands of errors and keeps the bus
+			 * busy.  Recovery is still attempted, just rarely.
+			 */
+			ts_esd->fail_count++;
+			if (ts_esd->fail_count == 1)
+				ts_err("failed init dynamic esd");
+			else if (ts_esd->fail_count == GOODIX_ESD_RETRY_MAX + 1)
+				ts_err("touch not responding, backing off");
+
+			if (ts_esd->fail_count > GOODIX_ESD_RETRY_MAX) {
+				unsigned int shift = min_t(unsigned int,
+					ts_esd->fail_count - GOODIX_ESD_RETRY_MAX, 5);
+
+				delay = min(GOODIX_ESD_INTERVAL << shift,
+					    GOODIX_ESD_BACKOFF_MAX);
+			}
+		} else {
+			ts_esd->fail_count = 0;
+		}
 	} else {
+		ts_esd->fail_count = 0;
+
 		/*init dynamic esd*/
 		r = hw_ops->write_trans(core->ts_dev,
 				core->ts_dev->reg.esd,
@@ -1540,7 +1572,7 @@ static void goodix_ts_esd_work(struct work_struct *work)
 	}
 
 	if (atomic_read(&ts_esd->esd_on))
-		schedule_delayed_work(&ts_esd->esd_work, 2 * HZ);
+		schedule_delayed_work(&ts_esd->esd_work, delay);
 }
 
 /**
@@ -1554,7 +1586,8 @@ static void goodix_ts_esd_on(struct goodix_ts_core *core)
 		return;
 
 	atomic_set(&ts_esd->esd_on, 1);
-	if (!schedule_delayed_work(&ts_esd->esd_work, 2 * HZ))
+	ts_esd->fail_count = 0;
+	if (!schedule_delayed_work(&ts_esd->esd_work, GOODIX_ESD_INTERVAL))
 		ts_info("esd work already in workqueue");
 	ts_info("esd on");
 }

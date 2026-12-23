@@ -394,12 +394,15 @@ struct goodix_ts_hw_ops {
  * @esd_work: esd delayed work
  * @esd_on: 1 - turn on esd protection, 0 - turn
  *  off esd protection
+ * @fail_count: consecutive checks that had to recover the chip, used to
+ *  back the retry rate off when the chip stays unreachable
  */
 struct goodix_ts_esd {
 	struct delayed_work esd_work;
 	struct notifier_block esd_notifier;
 	struct goodix_ts_core *ts_core;
 	atomic_t esd_on;
+	unsigned int fail_count;
 };
 
 /*
